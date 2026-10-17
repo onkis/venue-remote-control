@@ -1,0 +1,11 @@
+# Vendor manual (large, third-party copyright): keep local only
+venue-manual.pdf
+
+# Build output
+/bin/
+/dist/
+
+# Local secrets and runtime state
+.env
+*.local.yaml
+/var/
