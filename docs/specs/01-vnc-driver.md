@@ -24,6 +24,11 @@ ClickOn(ctx, s Session, tmpl) error          // find, click, then verify the scr
 
 ## Behavior
 
+**Lessons from spike 00:** see `docs/spikes/00-vnc-report.md`. Start from `spike/vnc/main.go`.
+
+- **Checks must use incremental update requests.** UltraVNC answers non-incremental requests from a stale cache.
+- Clicks are slow: move, press, release, holding each state for 150 ms.
+- Connect in shared mode.
 - Reconnect automatically if the connection drops. Each action has a timeout.
 - Templates are PNG crops in `assets/templates/<version>/`.
 - On connect, the driver checks the console's resolution and software version against the values recorded in spec 00. **If either differs, the driver refuses to run.**

@@ -23,6 +23,11 @@
 - The step sequence passes in dry-run against the recorded screenshots.
 - A live test on a non-service day loads `Baseline` and verifies it.
 
+## Notes from spike 00
+
+- Shows live in folders. Baselines are dated shows in the `Baseline` folder (`Baseline 10.18.26`, and so on). The command takes a folder and a show, for example `venue show load Baseline "Baseline 10.18.26"`. A `--latest` flag picks the newest show by date in the name.
+- The Filing page opens on the tab used last (Save or Load). Always click the **LOAD** tab first.
+
 ## Open
 
 - Does the console need Config mode for this? Check in spec 00 and record the answer here.

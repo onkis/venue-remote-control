@@ -18,6 +18,7 @@
 - Dry-run passes against the recorded screenshots.
 - Live test: patch a spare channel to a spare input and check the assignment.
 
-## Open
+## Notes from spike 00
 
-- Is the Patchbay grid big enough that we must scroll to reach some cells? Check this with the screenshots from spec 00.
+- **The grid scrolls both ways.** Only about 32 inputs and about 20 channel rows are visible at once, and stage inputs 49–96 come from Stage 2. The driver must scroll to a cell, or use the "source → destination" field above the grid.
+- **Open:** can that field be typed into? If it can, patching skips scrolling entirely. Check before building the scroll logic.
