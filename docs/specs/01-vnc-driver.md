@@ -35,8 +35,22 @@ ClickOn(ctx, s Session, tmpl) error          // find, click, then verify the scr
 - **Dry-run:** a `Session` implementation that replays recorded screenshots and logs each planned action without sending it.
 - **Action log:** every action writes a JSON line to the log: time, action, target, result, and the path to a screenshot.
 
+## As built
+
+- `internal/vnc`: an RFB 3.3 client. It keeps a **mirror** of the screen: one full read on connect (a fresh connection gets a fresh screen), then incremental requests only, so it never reads UltraVNC's stale cache.
+- `internal/screen`:
+  - `Find` (pixel match with a tolerance and an optional search area).
+  - `Screen.WaitFor` and `Screen.ClickOn` (click a target, then wait for an *expected* template).
+  - `DryRun` (plays recorded screenshots; each click moves to the next one).
+  - `ActionLog` (JSON lines, with a screenshot saved when an action fails).
+  - `Profile` / `Open` (the guard).
+- `assets`: embedded templates per version, under `assets/templates/<version>/manifest.json` and one PNG per template.
+- `internal/config`: reads `VENUE_VNC_ADDR`, `VENUE_VNC_PASSWORD` and `VENUE_VERSION` from the environment, with `.env` as a fallback.
+- `cmd/venue`: `venue screen grab [-o file] [--skip-profile-check]` and `venue screen crop`.
+- **Guard limitation:** the version check is a UI fingerprint (the status-bar labels plus the 1024x768 size), not a read of the version string. A VENUE update that leaves the status bar unchanged would get through. Spec 16 (`venue doctor`) reads the real version from Options > System.
+
 ## Acceptance
 
 - Unit tests run against a fake RFB server in the same process.
 - `Find` is tested against the screenshots captured in spec 00.
-- A live smoke test, `venue screen grab`, saves a PNG of the console screen.
+- A live smoke test, `venue screen grab`, saves a PNG of the console screen. **Pending:** the console was not reachable when spec 01 was finished.

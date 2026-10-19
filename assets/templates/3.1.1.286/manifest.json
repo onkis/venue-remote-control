@@ -1,0 +1,9 @@
+{
+  "version": "3.1.1.286",
+  "size": [1024, 768],
+  "fingerprint": ["status-mode", "status-snapshot"],
+  "templates": {
+    "status-mode":     { "from": "inputs.png", "rect": [866, 726, 914, 744] },
+    "status-snapshot": { "from": "inputs.png", "rect": [512, 726, 600, 744] }
+  }
+}
