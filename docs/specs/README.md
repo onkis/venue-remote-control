@@ -42,6 +42,7 @@ Build in order. Each spec is small and stands alone.
 |---|------|-------|
 | 00 | [VNC spike (gate)](00-vnc-spike.md) | Walk |
 | 01 | [VNC driver core](01-vnc-driver.md) | Walk |
+| 01b | [Text reader](01b-text-reader.md) | Walk |
 | 02 | [Show file load](02-show-load.md) | Walk |
 | 03 | [Channel preset load](03-preset-load.md) | Walk |
 | 04 | [Channel preset save](04-preset-save.md) | Walk |

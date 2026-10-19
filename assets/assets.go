@@ -14,6 +14,7 @@ import (
 	"path"
 
 	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/mikeball/venue-remote-control/internal/text"
 )
 
 //go:embed templates
@@ -86,4 +87,15 @@ func Template(version, name string) (screen.Template, error) {
 		t.Area = image.Rect(entry.Rect[0], entry.Rect[1], entry.Rect[2], entry.Rect[3])
 	}
 	return t, nil
+}
+
+// Font returns the list font for a VENUE version, learned from its
+// reference screenshots (see docs/specs/01b-text-reader.md).
+func Font(version string) (*text.Font, error) {
+	f, err := files.Open(path.Join("templates", version, "font-list.json"))
+	if err != nil {
+		return nil, fmt.Errorf("no font for VENUE %s", version)
+	}
+	defer f.Close()
+	return text.LoadFont(f)
 }

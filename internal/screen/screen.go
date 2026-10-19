@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image"
+	"strings"
 	"time"
 
 	"github.com/mikeball/venue-remote-control/internal/vnc"
@@ -38,39 +39,63 @@ func New(s Session) *Screen { return &Screen{s: s, Tolerance: 4} }
 
 // WaitFor waits until t is on screen and returns where it is.
 func (sc *Screen) WaitFor(ctx context.Context, t Template, timeout time.Duration) (image.Rectangle, error) {
-	r, last, err := sc.waitFor(ctx, t, timeout)
+	_, r, err := sc.WaitForAny(ctx, []Template{t}, timeout)
+	return r, err
+}
+
+// WaitForAny waits until one of ts is on screen and returns its index
+// and where it is. Earlier templates win when several are visible.
+func (sc *Screen) WaitForAny(ctx context.Context, ts []Template, timeout time.Duration) (int, image.Rectangle, error) {
+	names := make([]string, len(ts))
+	for i, t := range ts {
+		names[i] = t.Name
+	}
+	label := strings.Join(names, " or ")
+	i, r, last, err := sc.waitForAny(ctx, ts, label, timeout)
 	var shot image.Image
 	if last != nil {
 		shot = last
 	}
-	sc.Log.record("wait_for", t.Name, nil, err, shot)
-	return r, err
+	sc.Log.record("wait_for", label, nil, err, shot)
+	return i, r, err
 }
 
-// waitFor is WaitFor without logging. It also returns the last screen
-// captured, for the log's failure screenshot.
-func (sc *Screen) waitFor(ctx context.Context, t Template, timeout time.Duration) (image.Rectangle, *image.RGBA, error) {
+// waitForAny is WaitForAny without logging. It also returns the last
+// screen captured, for the log's failure screenshot.
+func (sc *Screen) waitForAny(ctx context.Context, ts []Template, label string, timeout time.Duration) (int, image.Rectangle, *image.RGBA, error) {
 	deadline := time.Now().Add(timeout)
-	full := image.Rectangle{Max: sc.s.Size()}
-	var img *image.RGBA
 	for {
-		var err error
-		img, err = sc.s.Capture(full)
+		img, err := sc.Capture()
 		if err != nil {
-			return image.Rectangle{}, nil, fmt.Errorf("capture while waiting for %s: %w", t.Name, err)
+			return -1, image.Rectangle{}, nil, fmt.Errorf("capture while waiting for %s: %w", label, err)
 		}
-		if r, ok := Find(img, t, sc.Tolerance); ok {
-			return r, img, nil
+		for i, t := range ts {
+			if r, ok := Find(img, t, sc.Tolerance); ok {
+				return i, r, img, nil
+			}
 		}
 		if time.Now().After(deadline) {
-			return image.Rectangle{}, img, fmt.Errorf("%s not on screen within %v", t.Name, timeout)
+			return -1, image.Rectangle{}, img, fmt.Errorf("%s not on screen within %v", label, timeout)
 		}
 		select {
 		case <-ctx.Done():
-			return image.Rectangle{}, img, ctx.Err()
+			return -1, image.Rectangle{}, img, ctx.Err()
 		case <-time.After(pollEvery):
 		}
 	}
+}
+
+// Capture returns the whole current screen.
+func (sc *Screen) Capture() (*image.RGBA, error) {
+	return sc.s.Capture(image.Rectangle{Max: sc.s.Size()})
+}
+
+// ClickAt clicks point p, logged under name. Use it for things found by
+// reading the screen, such as list rows, rather than by template.
+func (sc *Screen) ClickAt(name string, p image.Point) error {
+	err := sc.s.Click(p)
+	sc.Log.record("click", name, &p, err, nil)
+	return err
 }
 
 // ClickOn clicks the centre of target, then waits until expect is on
