@@ -17,6 +17,10 @@ import (
 // stepTimeout bounds each wait for the screen to respond to a click.
 const stepTimeout = 5 * time.Second
 
+// clickAttempts is how many times a click that is safe to repeat is tried
+// before giving up; the console occasionally swallows remote clicks.
+const clickAttempts = 3
+
 // rowHeight is the pitch of VENUE's list rows.
 const rowHeight = 20
 
@@ -29,6 +33,12 @@ var (
 
 // Console drives one VENUE console through its screen.
 type Console struct {
+	// LoadTimeout bounds how long a show load may take.
+	LoadTimeout time.Duration
+	// ClickWait is how long to wait for the screen to respond to a click
+	// before clicking again.
+	ClickWait time.Duration
+
 	sc   *screen.Screen
 	font *text.Font
 	tmpl map[string]screen.Template
@@ -40,8 +50,8 @@ func New(sc *screen.Screen, version string) (*Console, error) {
 	if err != nil {
 		return nil, err
 	}
-	c := &Console{sc: sc, font: font, tmpl: map[string]screen.Template{}}
-	for _, name := range []string{"tab-filing-inactive", "subtab-load-active", "subtab-load-inactive", "load-button"} {
+	c := &Console{LoadTimeout: 60 * time.Second, ClickWait: 2 * time.Second, sc: sc, font: font, tmpl: map[string]screen.Template{}}
+	for _, name := range []string{"tab-filing-inactive", "subtab-load-active", "subtab-load-inactive", "load-button", "status-busy"} {
 		t, err := assets.Template(version, name)
 		if err != nil {
 			return nil, err
@@ -53,23 +63,38 @@ func New(sc *screen.Screen, version string) (*Console, error) {
 
 // OpenFilingLoad goes to the Filing page's Load tab from any page.
 func (c *Console) OpenFilingLoad(ctx context.Context) error {
-	states := []screen.Template{c.tmpl["subtab-load-active"], c.tmpl["subtab-load-inactive"], c.tmpl["tab-filing-inactive"]}
-	for step := 0; step < 3; step++ {
-		i, r, err := c.sc.WaitForAny(ctx, states, stepTimeout)
-		if err != nil {
-			return fmt.Errorf("find the Filing page: %w", err)
-		}
-		if i == 0 {
-			return nil
-		}
-		if err := c.sc.ClickAt(states[i].Name, centre(r)); err != nil {
+	active, inactive, filingTab := c.tmpl["subtab-load-active"], c.tmpl["subtab-load-inactive"], c.tmpl["tab-filing-inactive"]
+	i, r, err := c.sc.WaitForAny(ctx, []screen.Template{active, inactive, filingTab}, stepTimeout)
+	if err != nil {
+		return fmt.Errorf("find the Filing page: %w", err)
+	}
+	if i == 0 {
+		return nil
+	}
+	if i == 2 {
+		// Filing opens on the sub-tab used last: Load or another one.
+		onFiling := func(img *image.RGBA) bool { return c.visible(img, active) || c.visible(img, inactive) }
+		if err := c.sc.ClickAndWait(ctx, filingTab.Name, centre(r), onFiling, clickAttempts, c.ClickWait); err != nil {
 			return err
 		}
-		// Filing opens on the sub-tab used last, so only Load or another
-		// sub-tab can follow; wait for the tab strip to show either.
-		states = states[:2]
+		img, err := c.sc.Capture()
+		if err != nil {
+			return err
+		}
+		if c.visible(img, active) {
+			return nil
+		}
+		if r, _ = screen.Find(img, inactive, c.sc.Tolerance); r.Empty() {
+			return fmt.Errorf("Filing page opened without a LOAD sub-tab")
+		}
 	}
-	return fmt.Errorf("Filing > Load did not open")
+	onLoad := func(img *image.RGBA) bool { return c.visible(img, active) }
+	return c.sc.ClickAndWait(ctx, inactive.Name, centre(r), onLoad, clickAttempts, c.ClickWait)
+}
+
+func (c *Console) visible(img *image.RGBA, t screen.Template) bool {
+	_, ok := screen.Find(img, t, c.sc.Tolerance)
+	return ok
 }
 
 // Folders returns the show folders listed on Filing > Load.
@@ -102,12 +127,9 @@ func (c *Console) selectRow(ctx context.Context, area image.Rectangle, kind, nam
 		return err
 	}
 	rows := c.font.ReadRows(img, area, rowHeight)
-	idx := -1
-	for i, r := range rows {
-		if r == name {
-			idx = i
-			break
-		}
+	idx, err := c.findRow(rows, name)
+	if err != nil {
+		return err
 	}
 	if idx < 0 {
 		return notFound(kind, name, rows)
@@ -116,27 +138,28 @@ func (c *Console) selectRow(ctx context.Context, area image.Rectangle, kind, nam
 	if selected(img, row) {
 		return nil
 	}
-	if err := c.sc.ClickAt(kind+"-row "+name, centre(row)); err != nil {
-		return err
+	isSelected := func(img *image.RGBA) bool { return selected(img, row) }
+	if err := c.sc.ClickAndWait(ctx, kind+"-row "+name, centre(row), isSelected, clickAttempts, c.ClickWait); err != nil {
+		return fmt.Errorf("select %s %q: %w", kind, name, err)
 	}
-	deadline := time.Now().Add(stepTimeout)
-	for {
-		img, err := c.sc.Capture()
-		if err != nil {
-			return err
+	return nil
+}
+
+// findRow returns the index of name in rows, treating characters the
+// font cannot tell apart (such as I and l) as equal. Two matching rows
+// are an error rather than a guess.
+func (c *Console) findRow(rows []string, name string) (int, error) {
+	idx := -1
+	for i, r := range rows {
+		if !c.font.Equal(r, name) {
+			continue
 		}
-		if selected(img, row) {
-			return nil
+		if idx >= 0 {
+			return -1, fmt.Errorf("%q is ambiguous: %q and %q differ only in letters that look identical on screen", name, rows[idx], r)
 		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("%s %q did not become selected after clicking it", kind, name)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(100 * time.Millisecond):
-		}
+		idx = i
 	}
+	return idx, nil
 }
 
 func notFound(kind, name string, rows []string) error {

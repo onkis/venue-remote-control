@@ -1,13 +1,76 @@
 {
   "version": "3.1.1.286",
-  "size": [1024, 768],
-  "fingerprint": ["status-mode", "status-snapshot"],
+  "size": [
+    1024,
+    768
+  ],
+  "fingerprint": [
+    "status-mode",
+    "status-snapshot"
+  ],
   "templates": {
-    "status-mode":          { "from": "inputs.png",      "rect": [866, 726, 914, 744] },
-    "status-snapshot":      { "from": "inputs.png",      "rect": [512, 726, 600, 744] },
-    "tab-filing-inactive":  { "from": "inputs.png",      "rect": [275, 8, 375, 46] },
-    "subtab-load-active":   { "from": "filing-load.png", "rect": [14, 72, 64, 92] },
-    "subtab-load-inactive": { "from": "filing-save.png", "rect": [14, 72, 64, 92] },
-    "load-button":          { "from": "filing-load.png", "rect": [330, 676, 604, 710] }
+    "status-mode": {
+      "from": "inputs.png",
+      "rect": [
+        866,
+        726,
+        914,
+        744
+      ]
+    },
+    "status-snapshot": {
+      "from": "inputs.png",
+      "rect": [
+        512,
+        726,
+        600,
+        744
+      ]
+    },
+    "tab-filing-inactive": {
+      "from": "inputs.png",
+      "rect": [
+        275,
+        8,
+        375,
+        46
+      ]
+    },
+    "subtab-load-active": {
+      "from": "filing-load.png",
+      "rect": [
+        14,
+        72,
+        64,
+        92
+      ]
+    },
+    "subtab-load-inactive": {
+      "from": "filing-save.png",
+      "rect": [
+        14,
+        72,
+        64,
+        92
+      ]
+    },
+    "load-button": {
+      "from": "filing-load.png",
+      "rect": [
+        330,
+        676,
+        604,
+        710
+      ]
+    },
+    "status-busy": {
+      "from": "load-busy.png",
+      "rect": [
+        944,
+        728,
+        1020,
+        764
+      ]
+    }
   }
 }

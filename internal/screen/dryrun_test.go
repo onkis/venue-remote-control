@@ -109,3 +109,40 @@ func readLog(t *testing.T, buf *bytes.Buffer) []map[string]any {
 	}
 	return out
 }
+
+func TestDryRunHoldAdvancesWithoutClick(t *testing.T) {
+	a := loadPNG(t, screens+"load-before.png")
+	busy := loadPNG(t, screens+"load-busy.png")
+	after := loadPNG(t, screens+"load-after.png")
+	d := NewDryRun(a, busy, after)
+	d.Hold(1, 2) // busy shows for two captures, then the load finishes
+	full := image.Rect(0, 0, 1024, 768)
+
+	d.Click(image.Pt(467, 693))
+	for i, want := range []*image.RGBA{busy, busy, after, after} {
+		got, _ := d.Capture(full)
+		if !bytes.Equal(got.Pix, want.Pix) {
+			t.Fatalf("capture %d after the click shows the wrong screen", i+1)
+		}
+	}
+}
+
+func TestDryRunIgnoreClicksDropsClicks(t *testing.T) {
+	a := loadPNG(t, screens+"inputs.png")
+	b := loadPNG(t, screens+"filing-load.png")
+	d := NewDryRun(a, b)
+	d.IgnoreClicks(1)
+	full := image.Rect(0, 0, 1024, 768)
+
+	d.Click(image.Pt(325, 27))
+	if got, _ := d.Capture(full); !bytes.Equal(got.Pix, a.Pix) {
+		t.Fatal("ignored click changed the screen")
+	}
+	d.Click(image.Pt(325, 27))
+	if got, _ := d.Capture(full); !bytes.Equal(got.Pix, b.Pix) {
+		t.Fatal("second click did not change the screen")
+	}
+	if n := len(d.Clicks()); n != 2 {
+		t.Errorf("recorded %d clicks, want 2 (ignored clicks are still sent)", n)
+	}
+}

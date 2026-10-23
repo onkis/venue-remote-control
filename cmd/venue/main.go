@@ -36,7 +36,7 @@ func main() {
 	root.AddCommand(screenCmd)
 
 	showCmd := &cobra.Command{Use: "show", Short: "Find and select show files on Filing > Load"}
-	showCmd.AddCommand(showListCmd(), showLatestCmd(), showSelectCmd())
+	showCmd.AddCommand(showListCmd(), showLatestCmd(), showSelectCmd(), showLoadCmd())
 	root.AddCommand(showCmd)
 
 	fontCmd := &cobra.Command{Use: "font", Short: "Teach and test the list-text reader"}
@@ -289,6 +289,43 @@ func showSelectCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().BoolVar(&latest, "latest", false, "select the newest dated show")
+	cmd.Flags().StringVar(&prefix, "prefix", "Baseline", "show name before the date, with --latest")
+	return cmd
+}
+
+func showLoadCmd() *cobra.Command {
+	var latest bool
+	var prefix string
+	cmd := &cobra.Command{
+		Use:   "load FOLDER [SHOW]",
+		Short: "Load a show file (replaces the console's current show)",
+		Args:  cobra.RangeArgs(1, 2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if latest == (len(args) == 2) {
+				return errors.New("give either SHOW or --latest")
+			}
+			con, done, err := connect(cmd)
+			if err != nil {
+				return err
+			}
+			defer done()
+			show := ""
+			if latest {
+				if show, err = latestShow(cmd, con, args[0], prefix); err != nil {
+					return err
+				}
+			} else {
+				show = args[1]
+			}
+			start := time.Now()
+			if err := con.LoadShow(cmd.Context(), args[0], show); err != nil {
+				return err
+			}
+			fmt.Printf("loaded %s / %s in %v\n", args[0], show, time.Since(start).Round(100*time.Millisecond))
+			return nil
+		},
+	}
+	cmd.Flags().BoolVar(&latest, "latest", false, "load the newest dated show")
 	cmd.Flags().StringVar(&prefix, "prefix", "Baseline", "show name before the date, with --latest")
 	return cmd
 }

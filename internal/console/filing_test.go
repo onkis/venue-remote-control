@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/mikeball/venue-remote-control/internal/screen"
 )
@@ -137,4 +138,60 @@ func equalPoints(a, b []image.Point) bool {
 		}
 	}
 	return true
+}
+
+func TestOpenFilingLoadRetriesSwallowedClick(t *testing.T) {
+	d := screen.NewDryRun(loadPNG(t, "inputs.png"), loadPNG(t, "filing-save.png"), loadPNG(t, "filing-load.png"))
+	d.IgnoreClicks(1)
+	c := newConsole(t, d)
+	c.ClickWait = 200 * time.Millisecond
+	if err := c.OpenFilingLoad(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	want := []image.Point{{325, 27}, {325, 27}, {39, 82}}
+	if got := d.Clicks(); !equalPoints(got, want) {
+		t.Errorf("clicks = %v, want %v", got, want)
+	}
+}
+
+func TestSelectFolderRetriesSwallowedClick(t *testing.T) {
+	before := loadPNG(t, "filing-load.png")
+	after := loadPNG(t, "filing-load.png")
+	draw.Draw(after, image.Rect(10, 222, 276, 242), before, image.Pt(10, 162), draw.Src)
+	d := screen.NewDryRun(before, after)
+	d.IgnoreClicks(1)
+	c := newConsole(t, d)
+	c.ClickWait = 200 * time.Millisecond
+	if err := c.SelectFolder(context.Background(), "Services"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.Clicks()); n != 2 {
+		t.Errorf("clicked %d times, want 2", n)
+	}
+}
+
+func TestSelectShowMatchesNameWithLookAlikeLetters(t *testing.T) {
+	// The font cannot tell "I" from "l"; the reader shows "Plug-lns".
+	before := loadPNG(t, "folder-2.png")
+	after := loadPNG(t, "folder-2.png")
+	green := loadPNG(t, "filing-load.png") // selected show row at y 162
+	draw.Draw(after, image.Rect(328, 302, 590, 322), green, image.Pt(328, 162), draw.Src)
+	d := screen.NewDryRun(before, after)
+	if err := newConsole(t, d).SelectShow(context.Background(), "SC48 Console with Plug-Ins"); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := d.Clicks(), []image.Point{{458, 312}}; !equalPoints(got, want) {
+		t.Errorf("clicks = %v, want %v (row 8)", got, want)
+	}
+}
+
+func TestFindRowRejectsNamesThatDifferOnlyByLookAlikes(t *testing.T) {
+	c := newConsole(t, screen.NewDryRun(loadPNG(t, "filing-load.png")))
+	_, err := c.findRow([]string{"Plug-Ins", "Plug-lns", "Other"}, "Plug-Ins")
+	if err == nil || !strings.Contains(err.Error(), "ambiguous") {
+		t.Fatalf("err = %v, want ambiguous", err)
+	}
+	if i, err := c.findRow([]string{"Other", "Plug-lns"}, "Plug-Ins"); err != nil || i != 1 {
+		t.Errorf("findRow = %d, %v; want 1, nil", i, err)
+	}
 }

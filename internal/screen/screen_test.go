@@ -180,3 +180,46 @@ func TestClickAtClicksAndLogs(t *testing.T) {
 		t.Errorf("log = %s", buf.String())
 	}
 }
+
+func TestClickAndWaitRetriesIgnoredClick(t *testing.T) {
+	inputs := loadPNG(t, screens+"inputs.png")
+	filing := loadPNG(t, screens+"filing-load.png")
+	load := Template{Name: "filing-load-button", Img: cropOf(filing, loadButton)}
+	d := NewDryRun(inputs, filing)
+	d.IgnoreClicks(1) // e.g. someone touched a fader
+
+	sc := New(d)
+	done := func(img *image.RGBA) bool { _, ok := Find(img, load, 4); return ok }
+	if err := sc.ClickAndWait(context.Background(), "tab-filing", image.Pt(325, 27), done, 3, 200*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.Clicks()); n != 2 {
+		t.Errorf("clicked %d times, want 2", n)
+	}
+}
+
+func TestClickAndWaitGivesUpAfterAttempts(t *testing.T) {
+	d := NewDryRun(loadPNG(t, screens+"inputs.png"))
+	never := func(*image.RGBA) bool { return false }
+	err := New(d).ClickAndWait(context.Background(), "tab-filing", image.Pt(325, 27), never, 3, 50*time.Millisecond)
+	if err == nil || !strings.Contains(err.Error(), "3 clicks") {
+		t.Fatalf("err = %v, want failure after 3 clicks", err)
+	}
+	if n := len(d.Clicks()); n != 3 {
+		t.Errorf("clicked %d times, want 3", n)
+	}
+}
+
+func TestClickAndWaitDoesNotRepeatAnAnsweredClick(t *testing.T) {
+	inputs := loadPNG(t, screens+"inputs.png")
+	filing := loadPNG(t, screens+"filing-load.png")
+	load := Template{Name: "filing-load-button", Img: cropOf(filing, loadButton)}
+	d := NewDryRun(inputs, filing)
+	done := func(img *image.RGBA) bool { _, ok := Find(img, load, 4); return ok }
+	if err := New(d).ClickAndWait(context.Background(), "tab-filing", image.Pt(325, 27), done, 3, 200*time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.Clicks()); n != 1 {
+		t.Errorf("clicked %d times, want 1", n)
+	}
+}

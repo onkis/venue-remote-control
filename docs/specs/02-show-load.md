@@ -32,24 +32,33 @@
 
 - Does the console need Config mode for this? Check in spec 00 and record the answer here.
 
-## Status (2026-10-18): partly built, offline
+## Status (2026-10-22): done, verified on the console
 
-Built and tested against the reference screenshots (dry runs):
+**What LOAD does** (recorded while Mike pressed it; fixtures `load-before.png`, `load-busy.png`, `load-after.png`, `load-status-ok.png`):
 
-- `Console.OpenFilingLoad`: works from any page (Filing tab, then the LOAD sub-tab) and from the Save sub-tab, and does nothing when Load is already open.
-- `Console.Folders` / `Shows`: read the lists with the font from spec 01b.
-- `Console.SelectFolder` / `SelectShow`: click the row by exact name, then wait for its green highlight. They do nothing if the row is already selected. If the name is missing, they fail without clicking and list what is there.
-- `LatestDated`: the newest `<prefix> M.D.YY` show. A tie on the newest date is an error, not a guess.
-- CLI commands. **None of them loads a show**:
-  - `venue show list [--folder F]`
-  - `venue show latest [--folder Baseline]`
-  - `venue show select FOLDER (SHOW | --latest)`
+- **No dialog.** VENUE also does not warn about unsaved changes, so anything not saved is lost.
+- The status bar's TIME box shows **STATUS: BUSY** for a few seconds, then **STATUS: OK** for a while, then the clock again.
+- The show line under INFO (`Show: Baseline\Baseline 10.18.26`) gets the new load time.
+- The current snapshot changes to the one stored in the show.
 
-**Not built:** pressing **LOAD**. What the console shows after the press (a confirmation dialog, a "save changes?" prompt, progress) is unknown, so the wait-and-check step can't be written yet.
+**Built (test-first):**
 
-## Next console session (on 192.168.111.x, outside services)
+- `Console.LoadShow(folder, show)`. Its steps:
+  1. Refuse if the console is busy.
+  2. Open Filing > Load, then select the folder and the show.
+  3. Press LOAD.
+  4. Wait until the console is not busy, and either BUSY was seen or the show line changed. Each sign alone can be missed: a fast load can finish between checks, and a reload in the same minute leaves the time unchanged.
+- **Swallowed clicks.** The console sometimes ignores a remote click, here while Mike touched a fader. Tab and row clicks go through `screen.ClickAndWait`: click, wait up to 2 s for the expected change, and try again, up to 3 times. LOAD is pressed a second time only if neither BUSY nor a new load time appeared.
+- CLI: `venue show load FOLDER (SHOW | --latest)`, plus `show list`, `show latest` and `show select`.
 
-1. `bin/venue screen grab -o test.png`: the live smoke test left over from spec 01.
-2. `bin/venue show list` then `bin/venue show latest`. Check the output against the screen.
-3. **Font capture (read-only):** for each folder, `bin/venue show list --folder "<name>"` and `bin/venue screen grab -o testdata/screens/3.1.1.286/filing-<name>.png`. Then add the rows to `learn-font.sh` to cover the missing characters.
-4. **LOAD discovery (needs Mike's go-ahead; it really loads a show):** select a harmless show (for example a copy of the current baseline). Press LOAD by hand while I grab screenshots of each step, then build the press-and-verify step from them.
+**Verified on the console (2026-10-22):**
+
+- `venue screen grab` passes the profile check. This was the live smoke test left over from spec 01.
+- `show list` and `show latest` match the screen. `show latest` picks `Baseline 10.18.26`.
+- `venue show load Baseline --latest` loaded Baseline 10.18.26 in 3.1 s, and the show line showed the new load time (9:40 PM).
+- 3 of 3 `show list` runs starting from Inputs (confirmed by screenshot) clicked Filing once each and read the lists.
+
+**Not done:**
+
+- The font capture for missing characters (spec 01b). Until it is done, shows with `3 4 7 9` in the name can't be selected.
+- Reading the show line to confirm *which* show loaded. It uses dark text on a light background, which the font reader does not handle yet.

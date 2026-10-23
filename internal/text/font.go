@@ -6,6 +6,7 @@ import (
 	"image"
 	"io"
 	"strings"
+	"unicode"
 )
 
 const (
@@ -196,7 +197,7 @@ func (f *Font) ReadRow(img *image.RGBA, row image.Rectangle) string {
 			trail = defaultTrail
 		}
 	}
-	return sb.String()
+	return f.resolveLookAlikes(sb.String())
 }
 
 // ReadRows reads consecutive rows of a list, stopping at the first empty
@@ -271,4 +272,81 @@ func LoadFont(r io.Reader) (*Font, error) {
 		f.Glyphs = append(f.Glyphs, g)
 	}
 	return f, nil
+}
+
+// lookAlikes maps each single character to the set of characters whose
+// glyph has an identical bitmap, for example "I" and "l" in VENUE's list
+// font. No reader can tell these apart by shape.
+func (f *Font) lookAlikes() map[rune]string {
+	m := map[rune]string{}
+	for i, a := range f.Glyphs {
+		for _, b := range f.Glyphs[i+1:] {
+			ra, rb := []rune(a.Text), []rune(b.Text)
+			if len(ra) != 1 || len(rb) != 1 || ra[0] == rb[0] || !a.sameBitmap(b) {
+				continue
+			}
+			for _, r := range []rune{ra[0], rb[0]} {
+				if !strings.ContainsRune(m[r], ra[0]) {
+					m[r] += string(ra[0])
+				}
+				if !strings.ContainsRune(m[r], rb[0]) {
+					m[r] += string(rb[0])
+				}
+			}
+		}
+	}
+	return m
+}
+
+// Equal reports whether two names are the same, treating look-alike
+// characters (see lookAlikes) as equal. Use it to find a name on screen.
+func (f *Font) Equal(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) != len(rb) {
+		return false
+	}
+	alike := f.lookAlikes()
+	for i := range ra {
+		if ra[i] != rb[i] && !strings.ContainsRune(alike[ra[i]], rb[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+// resolveLookAlikes picks a display form for characters that have a
+// look-alike: the capital when the character is a word by itself or is
+// followed by a capital that is not itself a look-alike ("I", "IO"; but
+// "ll", not "lI"), otherwise the lowercase ("last",
+// "Channel"). It only affects display; matching uses Equal.
+func (f *Font) resolveLookAlikes(s string) string {
+	alike := f.lookAlikes()
+	rs := []rune(s)
+	for i, r := range rs {
+		set := alike[r]
+		if set == "" {
+			continue
+		}
+		var upper, lower rune
+		for _, c := range set {
+			switch {
+			case unicode.IsUpper(c):
+				upper = c
+			case unicode.IsLower(c):
+				lower = c
+			}
+		}
+		if upper == 0 || lower == 0 {
+			continue
+		}
+		startsWord := i == 0 || rs[i-1] == ' '
+		endsWord := i == len(rs)-1 || rs[i+1] == ' '
+		beforeCapital := i+1 < len(rs) && unicode.IsUpper(rs[i+1]) && alike[rs[i+1]] == ""
+		if (startsWord && endsWord) || beforeCapital {
+			rs[i] = upper
+		} else {
+			rs[i] = lower
+		}
+	}
+	return string(rs)
 }

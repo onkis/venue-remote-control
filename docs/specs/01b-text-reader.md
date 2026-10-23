@@ -29,14 +29,16 @@ These come from the 3.1.1.286 screenshots:
 7. **Lists:** `ReadRows(img, listArea, rowHeight)` returns the text of each row. Empty rows are skipped at the end.
 8. **Storage:** each version's font is embedded as `assets/templates/<version>/font-list.json` (bitmaps as `#`/`.` rows, so diffs are readable). It is rebuilt by `assets/templates/<version>/learn-font.sh` from the reference screenshots.
 
-## Character coverage (2026-10-18)
+## Character coverage (2026-10-22)
 
-The font has 55 glyphs learned from 23 rows.
+The font has 87 glyphs, learned from 68 rows: the original 23, plus the show lists of all 7 other folders, captured by selecting each folder (`folder-1.png` to `folder-7.png`).
 
-- **Covered:** `' . 0 1 2 5 6 8 A B D E G H J K M N O S Y _` and every lowercase letter except `f` and `q` (`f` exists only as the pair `ff`).
-- **Missing:** `C F I L P Q R T U V W X Z f q 3 4 7 9 - ( ) &`.
-
-**Next capture (read-only):** on Filing > Load, click each show folder (Services, Nate Stuff, Stephen's Mixes, ...). Selecting a folder only changes the show list and loads nothing. Grab the screen for each folder and add the rows to `learn-font.sh`. The preset window's other folders can be covered the same way, by clicking the Folder selector and **never** a preset name.
+- **Missing:** `W X Z` and a lone `f` (`f` has only appeared touching another letter, as `ff` or `fr`).
+- **Digits:** every digit is covered.
+- **Look-alikes:** capital `I` and lowercase `l` have **identical bitmaps** in this font, so no reader can tell them apart.
+  - `Font.Equal` treats look-alikes as the same letter, and the console matches names with it. Two names in one list that differ only by look-alikes are an "ambiguous" error.
+  - Display picks `I` for a stand-alone word or before a capital, and `l` otherwise. Display is cosmetic and still shows "Plug-lns" and "ln-ear".
+  - Look-alike sets are found automatically from glyphs with identical bitmaps but different text.
 
 Names with unknown characters read as `?`. Callers that look for a name must fail clearly instead of guessing.
 

@@ -116,3 +116,34 @@ func (sc *Screen) ClickOn(ctx context.Context, target, expect Template, timeout 
 	}
 	return nil
 }
+
+// ClickAndWait clicks p until done reports the screen has responded,
+// waiting up to wait after each click, for at most attempts clicks. The
+// console occasionally swallows a remote click (for example while someone
+// touches a fader), so only use it for clicks that are safe to repeat.
+func (sc *Screen) ClickAndWait(ctx context.Context, name string, p image.Point, done func(*image.RGBA) bool, attempts int, wait time.Duration) error {
+	for attempt := 1; attempt <= attempts; attempt++ {
+		if err := sc.ClickAt(name, p); err != nil {
+			return err
+		}
+		deadline := time.Now().Add(wait)
+		for {
+			img, err := sc.Capture()
+			if err != nil {
+				return err
+			}
+			if done(img) {
+				return nil
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(pollEvery):
+			}
+		}
+	}
+	return fmt.Errorf("screen did not respond to %d clicks on %s", attempts, name)
+}

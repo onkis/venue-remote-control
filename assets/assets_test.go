@@ -1,6 +1,7 @@
 package assets
 
 import (
+	"fmt"
 	"image"
 	"image/draw"
 	"image/png"
@@ -102,6 +103,7 @@ func TestTemplatesAppearOnlyWhereExpected(t *testing.T) {
 		{"subtab-load-active", []string{"filing-load"}, []string{"filing-save", "inputs", "patchbay"}},
 		{"subtab-load-inactive", []string{"filing-save"}, []string{"filing-load", "inputs", "patchbay"}},
 		{"load-button", []string{"filing-load"}, []string{"filing-save", "inputs", "patchbay", "options"}},
+		{"status-busy", []string{"load-busy"}, []string{"load-before", "load-after", "filing-load", "inputs"}},
 	}
 	for _, tt := range tests {
 		tmpl, err := Template("3.1.1.286", tt.template)
@@ -116,6 +118,36 @@ func TestTemplatesAppearOnlyWhereExpected(t *testing.T) {
 		for _, page := range tt.absent {
 			if r, ok := screen.Find(loadPNG(t, "../testdata/screens/3.1.1.286/"+page+".png"), tmpl, 4); ok {
 				t.Errorf("%s wrongly found on %s at %v", tt.template, page, r)
+			}
+		}
+	}
+}
+
+func TestFontReadsEveryFolderShowList(t *testing.T) {
+	f, err := Font("3.1.1.286")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Show lists of each folder, captured 2026-10-22, read by eye.
+	folders := map[int][]string{
+		1: {"1.31.17 Andy matrix", "1.31.17 Andy1", "1.31.17 delayed, eqd Andy", "2.5.17 last save", "Andy Matrix EQ'd", "last", "post tune", "saturday", "Sunday"},
+		2: {"48 Channel FOH LCR", "48 Channel FOH LR+Mono", "48 Channel Monitors", "96 Channel FOH LCR", "96 Channel FOH LR+Mono", "96 Channel Monitors", "Basic System with Plug-Ins", "Clear Console with Plug-Ins", "SC48 Console with Plug-Ins", "SC48 FOH & Monitors", "Tap Tempo Examples", "VCA Spill Example"},
+		3: {"Drum mix with new cage (bad..)", "Nate Drum mix with In-ear", "Nate Drums", "nov 29", "Untitled 1"},
+		4: {"11-23-25", "oct 5th", "Sun 2-1-26 AB", "Sunday 11-16-25", "Sunday 9-25-25"},
+		5: {"9.8.24", "Sun 18"},
+		6: {"I told you not to open Hinders", "Mark's Last Sunday", "Stephen 06.14.26", "Stephen 07.26.26", "Stephen 08.23.26", "Stephen 09.20.26"},
+		7: {"08.2.26 sunday", "Austen 10.11.26-don't reuse", "Austen 5-10", "Austen 8.9.26", "Austen 9.6.26", "Sup bro- from Austen 3-29"},
+	}
+	for n, want := range folders {
+		img := loadPNG(t, fmt.Sprintf("../testdata/screens/3.1.1.286/folder-%d.png", n))
+		got := f.ReadRows(img, image.Rect(330, 142, 587, 622), 20)
+		if len(got) != len(want) {
+			t.Errorf("folder-%d: read %d rows %q, want %d", n, len(got), got, len(want))
+			continue
+		}
+		for i := range want {
+			if !f.Equal(got[i], want[i]) {
+				t.Errorf("folder-%d row %d: read %q, want %q", n, i, got[i], want[i])
 			}
 		}
 	}

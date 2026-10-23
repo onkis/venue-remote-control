@@ -20,6 +20,8 @@ type DryRun struct {
 	at      int
 	clicks  []image.Point
 	typed   []string
+	holds   map[int]int // screen index -> captures left before it advances
+	ignore  int         // clicks still to ignore
 }
 
 func NewDryRun(screens ...*image.RGBA) *DryRun { return &DryRun{screens: screens} }
@@ -30,6 +32,14 @@ func (d *DryRun) Capture(r image.Rectangle) (*image.RGBA, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	src := d.screens[d.at]
+	if left, ok := d.holds[d.at]; ok {
+		if left <= 1 && d.at < len(d.screens)-1 {
+			delete(d.holds, d.at)
+			d.at++
+		} else {
+			d.holds[d.at] = left - 1
+		}
+	}
 	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
 	draw.Draw(out, out.Bounds(), src, r.Min, draw.Src)
 	return out, nil
@@ -49,6 +59,10 @@ func (d *DryRun) Click(p image.Point) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.clicks = append(d.clicks, p)
+	if d.ignore > 0 {
+		d.ignore--
+		return nil
+	}
 	if d.at < len(d.screens)-1 {
 		d.at++
 	}
@@ -71,4 +85,24 @@ func (d *DryRun) Clicks() []image.Point {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return append([]image.Point(nil), d.clicks...)
+}
+
+// Hold makes screen advance to the next one by itself after it has been
+// captured this many times, like a "busy" screen that clears without a
+// click.
+func (d *DryRun) Hold(screen, captures int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.holds == nil {
+		d.holds = map[int]int{}
+	}
+	d.holds[screen] = captures
+}
+
+// IgnoreClicks makes the next n clicks change nothing, like clicks the
+// console swallows while someone touches a fader. They are still recorded.
+func (d *DryRun) IgnoreClicks(n int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.ignore = n
 }

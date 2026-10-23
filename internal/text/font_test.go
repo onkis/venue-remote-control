@@ -138,3 +138,65 @@ func TestReadRowsStopsAtEmptyRows(t *testing.T) {
 		t.Errorf("ReadRows = %q, want %q", got, want)
 	}
 }
+
+func folderShow(i int) image.Rectangle { return rowAt(330, 587, 142, i) }
+
+// learnIl teaches a font both "I" and "l", whose bitmaps are identical in
+// VENUE's list font.
+func learnIl(t *testing.T) *Font {
+	t.Helper()
+	f := &Font{}
+	learnAll(t, f, func(sample) bool { return true })
+	if err := f.Learn(loadPNG(t, "folder-6.png"), folderShow(0), "I told you n[ot] to open Hinders"); err != nil {
+		t.Fatal(err)
+	}
+	return f
+}
+
+func TestIAndLowercaseLShareOneBitmap(t *testing.T) {
+	f := learnIl(t)
+	got := f.ReadRow(loadPNG(t, "folder-1.png"), folderShow(5)) // "last"
+	if !f.Equal(got, "last") {
+		t.Errorf("ReadRow = %q, want it to equal last", got)
+	}
+	if got != "last" {
+		t.Errorf("ReadRow = %q, want a word-initial l before lowercase shown as l", got)
+	}
+}
+
+func TestStandaloneIIsShownAsCapital(t *testing.T) {
+	f := learnIl(t)
+	got := f.ReadRow(loadPNG(t, "folder-6.png"), folderShow(0))
+	if got != "I told you not to open Hinders" {
+		t.Errorf("ReadRow = %q", got)
+	}
+}
+
+func TestEqualTreatsOnlyLookAlikesAsSame(t *testing.T) {
+	f := learnIl(t)
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{"Plug-Ins", "Plug-lns", true},
+		{"Clear", "CIear", true},
+		{"Baseline", "Basel1ne", false},
+		{"Baseline", "Baseline 2", false},
+	}
+	for _, tt := range tests {
+		if got := f.Equal(tt.a, tt.b); got != tt.want {
+			t.Errorf("Equal(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+		}
+	}
+}
+
+func TestDoubleLowercaseLStaysLowercase(t *testing.T) {
+	f := learnIl(t)
+	demo := loadPNG(t, "folder-2.png")
+	if err := f.Learn(demo, folderShow(11), "VCA Spill Example"); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.ReadRow(demo, folderShow(11)); got != "VCA Spill Example" {
+		t.Errorf("ReadRow = %q, want VCA Spill Example", got)
+	}
+}
