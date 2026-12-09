@@ -73,7 +73,7 @@ Build in order. Each spec is small and stands alone.
 | 22 | [Pointer and key primitives](22-pointer-keys.md) | Walk | done |
 | 23 | [Mixer hub](23-mixer-hub.md) | Walk | done |
 | 24 | [Strip parser](24-strip-parser.md) | Walk | done, checked on the console |
-| 25 | [Demo simulator](25-demo-simulator.md) | Walk | |
+| 25 | [Demo simulator](25-demo-simulator.md) | Walk | done |
 | 26 | [Web server and protocol](26-web-server.md) | Walk | |
 | 27 | [Meter feed](27-meter-feed.md) | Walk | |
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | |

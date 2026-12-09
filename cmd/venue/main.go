@@ -43,6 +43,8 @@ func main() {
 	fontCmd.AddCommand(fontLearnCmd(), fontReadCmd())
 	root.AddCommand(fontCmd)
 
+	root.AddCommand(serveCmd())
+
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "venue:", err)
 		os.Exit(1)

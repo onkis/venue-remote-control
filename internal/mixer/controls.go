@@ -1,0 +1,170 @@
+package mixer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+)
+
+// Mixer is what the web layer talks to. The Demo implements it now; the
+// real console implements it once writes exist (spec 30).
+type Mixer interface {
+	// State returns a copy of every known control and the status.
+	State() State
+	// Subscribe returns a stream of changes to State.
+	Subscribe() (<-chan Event, func())
+	// Set changes one control and returns once the console has it.
+	// It returns ErrSuperseded if a newer Set for the same control
+	// replaced this one before it started.
+	Set(ctx context.Context, id string, value any) error
+	// MeterStrips lists the strips that have meters, in the order
+	// every MeterFrame uses.
+	MeterStrips() []string
+	// SubscribeMeters returns a stream of meter frames. A subscriber
+	// that is slow misses frames; it is never disconnected for it.
+	SubscribeMeters() (<-chan MeterFrame, func())
+	Close()
+}
+
+// MeterFrame is one reading of every meter. Levels, Peaks and Clip are
+// indexed like MeterStrips.
+type MeterFrame struct {
+	Seq    uint64    `json:"seq"`
+	At     int64     `json:"at"`     // Unix milliseconds
+	Levels []float32 `json:"levels"` // bar height, 0 to 1
+	Peaks  []float32 `json:"peaks"`  // peak-hold line, 0 to 1
+	Clip   []bool    `json:"clip"`
+}
+
+// Control ids are "<group>.<number>.<parameter>", such as "in.6.fader"
+// or "fx.2.solo". The main mix has no number: "main.fader".
+//
+// A fader value is in dB, from FaderMin to FaderMax, or FaderOff for
+// minus infinity. Pan runs from -100 (left) to 100 (right). Mute and
+// solo are bools. Name is text and cannot be set.
+const (
+	FaderMax = 12.0
+	FaderMin = -90.0
+	// FaderOff stands for minus infinity. It is the number that makes
+	// the console show -INF when typed into a fader box (spike 20), and
+	// unlike an infinity it survives JSON.
+	FaderOff = -150.0
+
+	PanLeft  = -100.0
+	PanRight = 100.0
+)
+
+// Groups maps each strip group to how many strips it can have.
+var Groups = map[string]int{"in": 48, "fx": 8, "aux": 16, "group": 8, "vca": 8, "main": 0}
+
+// ID builds a control id. Use num 0 for the main mix.
+func ID(group string, num int, param string) string {
+	if num == 0 {
+		return group + "." + param
+	}
+	return group + "." + strconv.Itoa(num) + "." + param
+}
+
+// StripID builds a strip id such as "in.6" or "main".
+func StripID(group string, num int) string {
+	if num == 0 {
+		return group
+	}
+	return group + "." + strconv.Itoa(num)
+}
+
+// ParseID splits a control id into its parts.
+func ParseID(id string) (group string, num int, param string, err error) {
+	parts := strings.Split(id, ".")
+	bad := fmt.Errorf("unknown control %q", id)
+	switch len(parts) {
+	case 2:
+		group, param = parts[0], parts[1]
+	case 3:
+		group, param = parts[0], parts[2]
+		if num, err = strconv.Atoi(parts[1]); err != nil || num < 1 || strconv.Itoa(num) != parts[1] {
+			return "", 0, "", bad
+		}
+	default:
+		return "", 0, "", bad
+	}
+	limit, ok := Groups[group]
+	if !ok || num > limit || (num == 0) != (limit == 0) {
+		return "", 0, "", bad
+	}
+	switch param {
+	case "fader", "mute", "solo", "pan", "name":
+	default:
+		return "", 0, "", bad
+	}
+	if param == "pan" && group != "in" && group != "fx" {
+		return "", 0, "", bad
+	}
+	if param == "solo" && group == "main" {
+		return "", 0, "", bad
+	}
+	return group, num, param, nil
+}
+
+// ErrReadOnly is returned for a control that can be read but not set.
+var ErrReadOnly = errors.New("control is read-only")
+
+// CheckValue checks a value a client wants to set, and returns it in
+// the form State stores: a float64 or a bool. Fader values below
+// FaderMin become FaderOff.
+func CheckValue(id string, value any) (any, error) {
+	_, _, param, err := ParseID(id)
+	if err != nil {
+		return nil, err
+	}
+	switch param {
+	case "name":
+		return nil, fmt.Errorf("%s: %w", id, ErrReadOnly)
+	case "mute", "solo":
+		b, ok := value.(bool)
+		if !ok {
+			return nil, fmt.Errorf("%s: want true or false, got %v", id, value)
+		}
+		return b, nil
+	}
+	f, ok := number(value)
+	if !ok || math.IsNaN(f) || math.IsInf(f, 0) {
+		return nil, fmt.Errorf("%s: want a number, got %v", id, value)
+	}
+	if param == "pan" {
+		if f < PanLeft || f > PanRight {
+			return nil, fmt.Errorf("%s: pan %v is outside %v to %v", id, f, PanLeft, PanRight)
+		}
+		return math.Round(f), nil
+	}
+	if f > FaderMax {
+		return nil, fmt.Errorf("%s: %v dB is above the fader's top, %+v dB", id, f, FaderMax)
+	}
+	if f < FaderMin {
+		return FaderOff, nil
+	}
+	return math.Round(f*10) / 10, nil // the console shows tenths of a dB
+}
+
+func number(v any) (float64, bool) {
+	switch n := v.(type) {
+	case float64:
+		return n, true
+	case float32:
+		return float64(n), true
+	case int:
+		return float64(n), true
+	}
+	return 0, false
+}
+
+// Gain converts a fader value in dB to a linear gain.
+func Gain(db float64) float64 {
+	if db <= FaderOff {
+		return 0
+	}
+	return math.Pow(10, db/20)
+}

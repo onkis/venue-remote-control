@@ -2,6 +2,7 @@ package mixer
 
 import (
 	"maps"
+	"sync"
 	"time"
 )
 
@@ -68,11 +69,24 @@ type Event struct {
 // subscriberBuffer is how many events a subscriber may fall behind.
 const subscriberBuffer = 256
 
+// board holds a State and its subscribers. The Hub and the Demo each
+// have one, so both publish changes the same way.
+type board struct {
+	mu     sync.Mutex
+	state  State
+	subs   map[chan Event]struct{}
+	closed bool
+}
+
+func newBoard() *board {
+	return &board{state: State{Controls: map[string]Control{}}, subs: map[chan Event]struct{}{}}
+}
+
 // State returns a copy of the current state.
-func (h *Hub) State() State {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return State{Status: h.state.Status, Controls: maps.Clone(h.state.Controls)}
+func (b *board) State() State {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return State{Status: b.state.Status, Controls: maps.Clone(b.state.Controls)}
 }
 
 // Subscribe returns a channel of changes and a function that ends the
@@ -80,56 +94,75 @@ func (h *Hub) State() State {
 //
 // A subscriber that falls subscriberBuffer events behind is dropped: its
 // channel is closed, and it should subscribe again and re-read State.
-// The channel is also closed when the Hub closes.
-func (h *Hub) Subscribe() (<-chan Event, func()) {
+// The channel is also closed when the mixer closes.
+func (b *board) Subscribe() (<-chan Event, func()) {
 	ch := make(chan Event, subscriberBuffer)
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.closed {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
 		close(ch)
 		return ch, func() {}
 	}
-	h.subs[ch] = struct{}{}
+	b.subs[ch] = struct{}{}
 	return ch, func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		if _, ok := h.subs[ch]; ok {
-			delete(h.subs, ch)
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if _, ok := b.subs[ch]; ok {
+			delete(b.subs, ch)
 			close(ch)
 		}
 	}
 }
 
-// publish sends ev to every subscriber. The caller holds h.mu.
-func (h *Hub) publish(ev Event) {
-	for ch := range h.subs {
+// publish sends ev to every subscriber. The caller holds b.mu.
+func (b *board) publish(ev Event) {
+	for ch := range b.subs {
 		select {
 		case ch <- ev:
 		default:
-			delete(h.subs, ch)
+			delete(b.subs, ch)
 			close(ch)
 		}
 	}
 }
 
-func (h *Hub) set(id string, value any, from Origin) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	old, ok := h.state.Controls[id]
+// set records a control's value and publishes it if the value changed.
+func (b *board) set(id string, value any, from Origin) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	old, ok := b.state.Controls[id]
 	c := Control{ID: id, Value: value, At: time.Now(), From: from}
-	h.state.Controls[id] = c
+	b.state.Controls[id] = c
 	if !ok || old.Value != value {
-		h.publish(Event{Changes: []Control{c}})
+		b.publish(Event{Changes: []Control{c}})
 	}
 }
 
-func (h *Hub) setStatus(change func(*Status)) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	old := h.state.Status
-	change(&h.state.Status)
-	if h.state.Status != old {
-		s := h.state.Status
-		h.publish(Event{Status: &s})
+func (b *board) get(id string) (Control, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	c, ok := b.state.Controls[id]
+	return c, ok
+}
+
+func (b *board) setStatus(change func(*Status)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	old := b.state.Status
+	change(&b.state.Status)
+	if b.state.Status != old {
+		s := b.state.Status
+		b.publish(Event{Status: &s})
 	}
+}
+
+// closeSubs ends every subscription and refuses new ones.
+func (b *board) closeSubs() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.closed = true
+	for ch := range b.subs {
+		close(ch)
+	}
+	b.subs = map[chan Event]struct{}{}
 }

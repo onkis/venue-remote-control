@@ -142,11 +142,11 @@ type Hub struct {
 	wake   chan struct{}
 	exited chan struct{}
 
+	*board // the shadow state and its subscribers
+
 	mu     sync.Mutex
 	queue  [3][]*item
 	closed bool
-	state  State
-	subs   map[chan Event]struct{}
 
 	// The fields below belong to the owner goroutine.
 	sess     Session
@@ -172,8 +172,7 @@ func New(src Source, console Console, opt Options) *Hub {
 		ctx: ctx, cancel: cancel,
 		wake:   make(chan struct{}, 1),
 		exited: make(chan struct{}),
-		subs:   map[chan Event]struct{}{},
-		state:  State{Controls: map[string]Control{}},
+		board:  newBoard(),
 	}
 	go h.run()
 	return h
@@ -199,12 +198,7 @@ func (h *Hub) Close() {
 	}
 	h.cancel()
 	<-h.exited
-	h.mu.Lock()
-	for ch := range h.subs {
-		close(ch)
-	}
-	h.subs = map[chan Event]struct{}{}
-	h.mu.Unlock()
+	h.closeSubs()
 }
 
 // Do queues cmd and waits for it to finish. If ctx ends before the
@@ -575,9 +569,4 @@ func (t *Turn) Yield() error {
 func (t *Turn) Set(id string, value any, from Origin) { t.h.set(id, value, from) }
 
 // Get returns the last known value of a control.
-func (t *Turn) Get(id string) (Control, bool) {
-	t.h.mu.Lock()
-	defer t.h.mu.Unlock()
-	c, ok := t.h.state.Controls[id]
-	return c, ok
-}
+func (t *Turn) Get(id string) (Control, bool) { return t.h.get(id) }
