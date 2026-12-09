@@ -6,6 +6,7 @@ import (
 	"context"
 	"embed"
 	"io/fs"
+	"mime"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -15,6 +16,13 @@ import (
 
 //go:embed static
 var staticFiles embed.FS
+
+func init() {
+	// Not in Go's built-in table; without them these are served as
+	// plain bytes on machines whose system table lacks them too.
+	mime.AddExtensionType(".woff2", "font/woff2")
+	mime.AddExtensionType(".webmanifest", "application/manifest+json")
+}
 
 // Protocol is the /ws protocol version sent in hello.
 const Protocol = 1
@@ -82,7 +90,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /ws", s.serveWS)
 	mux.HandleFunc("GET /ws/meters", s.serveMetersWS)
 	mux.HandleFunc("GET /api/meters", s.serveMetersAPI)
-	mux.Handle("GET /", http.FileServerFS(static))
+	files := http.FileServerFS(static)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		// Embedded files carry no modification time, so tell the browser
+		// to ask each time; otherwise a tablet keeps an old UI after an
+		// upgrade.
+		w.Header().Set("Cache-Control", "no-cache")
+		files.ServeHTTP(w, r)
+	})
 	return mux
 }
 

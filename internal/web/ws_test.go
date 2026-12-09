@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -236,23 +237,87 @@ func (f *fakeMixer) emitFrame(fr mixer.MeterFrame) {
 
 func (f *fakeMixer) Close() {}
 
-func TestStaticIndexIsServed(t *testing.T) {
+func TestStaticFilesAreServed(t *testing.T) {
 	_, hs := serve(t, demo(t, -1), Options{})
-	res, err := http.Get(hs.URL + "/")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer res.Body.Close()
-	b, _ := io.ReadAll(res.Body)
-	if res.StatusCode != 200 || !strings.Contains(string(b), "<title>VENUE mixer</title>") {
-		t.Errorf("GET / = %d, %d bytes", res.StatusCode, len(b))
-	}
-	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
-		t.Errorf("content type %q", ct)
+	for path, want := range map[string]struct{ ctype, contains string }{
+		"/":                                 {"text/html", "<title>VENUE mixer</title>"},
+		"/style.css":                        {"text/css", "--meter-green"},
+		"/app.js":                           {"text/javascript", "MeterBridge"},
+		"/ws.js":                            {"text/javascript", "WebSocket"},
+		"/meters.js":                        {"text/javascript", "export function ease"},
+		"/meters.test.js":                   {"text/javascript", "export function run"},
+		"/test.html":                        {"text/html", "meters.test.js"},
+		"/debug.html":                       {"text/html", "debug"},
+		"/manifest.webmanifest":             {"application/manifest+json", "fullscreen"},
+		"/fonts/barlow-condensed-600.woff2": {"font/woff2", "wOF2"},
+		"/fonts/barlow-condensed-500.woff2": {"font/woff2", "wOF2"},
+		"/fonts/inter.woff2":                {"font/woff2", "wOF2"},
+		"/fonts/OFL-Barlow.txt":             {"text/plain", "SIL Open Font License"},
+		"/fonts/OFL-Inter.txt":              {"text/plain", "SIL Open Font License"},
+		"/icon-180.png":                     {"image/png", "PNG"},
+		"/icon-512.png":                     {"image/png", "PNG"},
+	} {
+		res, err := http.Get(hs.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, _ := io.ReadAll(res.Body)
+		res.Body.Close()
+		if res.StatusCode != 200 || !strings.Contains(string(b), want.contains) {
+			t.Errorf("GET %s = %d, %d bytes, without %q", path, res.StatusCode, len(b), want.contains)
+		}
+		if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, want.ctype) {
+			t.Errorf("GET %s: content type %q, want %s", path, ct, want.ctype)
+		}
+		if cc := res.Header.Get("Cache-Control"); cc != "no-cache" {
+			t.Errorf("GET %s: Cache-Control %q", path, cc)
+		}
 	}
 	if res, _ := http.Get(hs.URL + "/nothing.js"); res.StatusCode != 404 {
 		t.Errorf("a missing file gave %d", res.StatusCode)
 	}
+}
+
+// The page must work with no internet: nothing may be loaded from
+// another host.
+func TestStaticFilesLoadNothingFromOtherHosts(t *testing.T) {
+	entries, err := staticFiles.ReadDir("static")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !(strings.HasSuffix(name, ".html") || strings.HasSuffix(name, ".css") || strings.HasSuffix(name, ".js")) {
+			continue
+		}
+		b, _ := staticFiles.ReadFile("static/" + name)
+		for _, bad := range []string{"http://", "https://", "//fonts.", "//cdn."} {
+			for _, line := range strings.Split(string(b), "\n") {
+				if strings.Contains(line, bad) && !strings.Contains(line, `"https:"`) {
+					t.Errorf("%s refers to another host: %s", name, strings.TrimSpace(line))
+				}
+			}
+		}
+	}
+}
+
+// TestJS runs the browser unit tests under node, when node is installed.
+// Without node, open /test.html in a browser instead.
+func TestJS(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node is not installed; open /test.html in a browser to run these")
+	}
+	script := `import { run } from "./static/meters.test.js";
+const results = run();
+for (const r of results) console.log((r.error ? "FAIL " : "ok   ") + r.name + (r.error ? ": " + r.error : ""));
+if (results.length === 0 || results.some((r) => r.error)) process.exit(1);`
+	cmd := exec.Command(node, "--input-type=module", "-e", script)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("JS tests failed: %v\n%s", err, out)
+	}
+	t.Logf("\n%s", out)
 }
 
 func TestHelloThenState(t *testing.T) {

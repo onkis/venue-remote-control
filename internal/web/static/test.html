@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Running tests…</title>
+<style>
+  body { font: 15px system-ui, sans-serif; background: #17191b; color: #d5d9dd; margin: 1.5rem; }
+  li { margin: 4px 0; }
+  .pass::marker { color: #5cfa6f; }
+  .fail { color: #ff8a85; }
+  h1 { font-size: 1.2rem; }
+</style>
+</head>
+<body>
+<h1 id="summary">Running tests…</h1>
+<ul id="results"></ul>
+<script type="module">
+import { run } from "./meters.test.js";
+const results = run();
+const failed = results.filter((r) => r.error).length;
+const summary = failed ? `FAIL: ${failed} of ${results.length} tests failed` : `PASS: ${results.length} tests`;
+document.title = summary;
+document.getElementById("summary").textContent = summary;
+for (const r of results) {
+  const li = document.createElement("li");
+  li.className = r.error ? "fail" : "pass";
+  li.textContent = r.error ? `${r.name}: ${r.error}` : r.name;
+  document.getElementById("results").append(li);
+}
+</script>
+</body>
+</html>
