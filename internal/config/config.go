@@ -19,6 +19,7 @@ type Config struct {
 	Addr     string // VENUE_VNC_ADDR, host:port of the ECx VNC server
 	Password string // VENUE_VNC_PASSWORD
 	Version  string // VENUE_VERSION
+	Bind     string // VENUE_VNC_BIND, optional network interface to dial from
 }
 
 // Load reads the settings. A missing dotEnv file is not an error.
@@ -37,6 +38,7 @@ func Load(dotEnv string) (Config, error) {
 		Addr:     get("VENUE_VNC_ADDR"),
 		Password: get("VENUE_VNC_PASSWORD"),
 		Version:  get("VENUE_VERSION"),
+		Bind:     get("VENUE_VNC_BIND"),
 	}
 	if c.Version == "" {
 		c.Version = DefaultVersion

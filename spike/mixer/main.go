@@ -8,11 +8,9 @@ import (
 	"fmt"
 	"image"
 	"image/png"
-	"net"
 	"os"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/mikeball/venue-remote-control/internal/config"
@@ -32,18 +30,8 @@ var (
 func dial() *vnc.Client {
 	cfg, err := config.Load(".env")
 	check(err)
-	d := &net.Dialer{}
-	if *iface != "" {
-		ifi, err := net.InterfaceByName(*iface)
-		check(err)
-		d.Control = func(_, _ string, rc syscall.RawConn) error {
-			var serr error
-			rc.Control(func(fd uintptr) {
-				serr = syscall.SetsockoptInt(int(fd), syscall.IPPROTO_IP, syscall.IP_BOUND_IF, ifi.Index)
-			})
-			return serr
-		}
-	}
+	d, err := vnc.BindDialer(*iface)
+	check(err)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	t := time.Now()

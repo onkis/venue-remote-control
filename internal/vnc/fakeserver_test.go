@@ -29,6 +29,10 @@ type fakeServer struct {
 	pointer []pointerEvent
 	keys    []keyEvent
 	onClick func(p image.Point, live *image.RGBA)
+
+	conns    []net.Conn
+	requests [][]updateRequest // per connection, in order
+	truncate bool              // cut the next update short and hang up
 }
 
 type pointerEvent struct {
@@ -71,6 +75,35 @@ func (s *fakeServer) Paint(r image.Rectangle, c color.RGBA) {
 	fill(s.live, r, c)
 }
 
+// Requests returns the update requests received on each connection.
+func (s *fakeServer) Requests() [][]updateRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([][]updateRequest, len(s.requests))
+	for i, r := range s.requests {
+		out[i] = append([]updateRequest(nil), r...)
+	}
+	return out
+}
+
+// TruncateNextUpdate makes the server send half of its next update and
+// then close the connection.
+func (s *fakeServer) TruncateNextUpdate() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.truncate = true
+}
+
+// DropConnections closes every open connection.
+func (s *fakeServer) DropConnections() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.conns {
+		c.Close()
+	}
+	s.conns = nil
+}
+
 func (s *fakeServer) Pointer() []pointerEvent {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -108,6 +141,16 @@ func (s *fakeServer) handle(conn net.Conn) {
 	defer conn.Close()
 	r := bufio.NewReader(conn)
 	w, h := s.live.Bounds().Dx(), s.live.Bounds().Dy()
+	s.mu.Lock()
+	s.conns = append(s.conns, conn)
+	id := len(s.requests)
+	s.requests = append(s.requests, nil)
+	if id > 0 {
+		// A new connection gets a fresh screen (spike 00). The first
+		// connection keeps whatever cache the test set up.
+		s.cache = cloneRGBA(s.live)
+	}
+	s.mu.Unlock()
 
 	conn.Write([]byte("RFB 003.006\n"))
 	ver := make([]byte, 12)
@@ -160,6 +203,9 @@ func (s *fakeServer) handle(conn net.Conn) {
 		case <-done:
 			return
 		case req := <-reqs:
+			s.mu.Lock()
+			s.requests[id] = append(s.requests[id], req)
+			s.mu.Unlock()
 			if !req.incremental {
 				s.mu.Lock()
 				data := s.cache
@@ -179,6 +225,15 @@ func (s *fakeServer) handle(conn net.Conn) {
 				continue
 			}
 			copyRegion(s.cache, s.live, req.r)
+			if s.truncate {
+				s.truncate = false
+				var buf bytes.Buffer
+				writeUpdate(&buf, s.cache, req.r)
+				conn.Write(buf.Bytes()[:buf.Len()/2])
+				conn.Close()
+				s.mu.Unlock()
+				return
+			}
 			writeUpdate(conn, s.cache, req.r)
 		}
 		pending = keep

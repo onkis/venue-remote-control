@@ -63,7 +63,7 @@ func grabCmd() *cobra.Command {
 			}
 			ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 			defer cancel()
-			c, err := vnc.Dial(ctx, cfg.Addr, cfg.Password)
+			c, err := dialConsole(ctx, cfg)
 			if err != nil {
 				return fmt.Errorf("connect to %s: %w", cfg.Addr, err)
 			}
@@ -128,6 +128,16 @@ func cropCmd() *cobra.Command {
 	}
 }
 
+// dialConsole connects to the console, leaving through the interface in
+// VENUE_VNC_BIND when it is set.
+func dialConsole(ctx context.Context, cfg config.Config) (*vnc.Client, error) {
+	d, err := vnc.BindDialer(cfg.Bind)
+	if err != nil {
+		return nil, err
+	}
+	return vnc.DialWith(ctx, d, cfg.Addr, cfg.Password)
+}
+
 // connect opens the console from the settings in --env-file, checks its
 // profile, and logs actions to var/actions.jsonl (screenshots of
 // failures in var/shots). The returned function closes everything.
@@ -143,7 +153,7 @@ func connect(cmd *cobra.Command) (*console.Console, func(), error) {
 	}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 20*time.Second)
 	defer cancel()
-	c, err := vnc.Dial(ctx, cfg.Addr, cfg.Password)
+	c, err := dialConsole(ctx, cfg)
 	if err != nil {
 		return nil, nil, fmt.Errorf("connect to %s: %w", cfg.Addr, err)
 	}

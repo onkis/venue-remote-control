@@ -74,3 +74,17 @@ func TestLoadDefaultsVersion(t *testing.T) {
 		t.Errorf("Version = %q, want 3.1.1.286", c.Version)
 	}
 }
+
+func TestLoadReadsBindInterface(t *testing.T) {
+	t.Setenv("VENUE_VNC_ADDR", "")
+	t.Setenv("VENUE_VNC_BIND", "")
+	path := writeEnv(t, "VENUE_VNC_ADDR=192.168.111.190:5900\nVENUE_VNC_BIND=en0\n")
+
+	c, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Bind != "en0" {
+		t.Errorf("Bind = %q, want en0", c.Bind)
+	}
+}

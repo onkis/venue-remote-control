@@ -1,6 +1,7 @@
 // Package vnc is a minimal RFB 3.3 client for the VENUE ECx VNC server
 // (UltraVNC, which greets as RFB 3.6). It supports VNC authentication,
 // Raw encoding in 32bpp true colour, pointer clicks and key presses.
+// Raw is enough: spike 20 measured about 20 updates a second with it.
 //
 // UltraVNC answers non-incremental update requests from a cached copy of
 // the screen that only incremental requests refresh. The client therefore
@@ -34,6 +35,8 @@ const (
 )
 
 const (
+	// writeTimeout bounds one write, so a dead link cannot block a caller.
+	writeTimeout = 5 * time.Second
 	// settle is how long Capture waits for incremental changes before
 	// treating the mirror as current.
 	settle = 250 * time.Millisecond
@@ -51,6 +54,9 @@ type Client struct {
 
 	// PixelBytes counts the pixel data bytes received so far.
 	PixelBytes int64
+
+	// broken is the first error that left the connection unusable.
+	broken error
 }
 
 // Dial connects to addr, authenticates with password, and reads the
@@ -62,6 +68,12 @@ func Dial(ctx context.Context, addr, password string) (*Client, error) {
 // DialWith is Dial with a caller-supplied dialer, for example one bound
 // to a network interface.
 func DialWith(ctx context.Context, d *net.Dialer, addr, password string) (*Client, error) {
+	if !d.KeepAliveConfig.Enable && d.KeepAlive == 0 {
+		// Notice a silent link in about 10 s while the connection is idle.
+		dd := *d
+		dd.KeepAliveConfig = net.KeepAliveConfig{Enable: true, Idle: 4 * time.Second, Interval: 2 * time.Second, Count: 3}
+		d = &dd
+	}
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
@@ -89,6 +101,31 @@ func DialWith(ctx context.Context, d *net.Dialer, addr, password string) (*Clien
 }
 
 func (c *Client) Close() error { return c.conn.Close() }
+
+// Err returns the error that broke the connection, or nil while it is
+// usable. A wait that timed out does not break the connection. Once Err
+// is non-nil the Client must be replaced: see Link.
+func (c *Client) Err() error { return c.broken }
+
+// fail records err as the error that broke the connection.
+func (c *Client) fail(err error) error {
+	if c.broken == nil {
+		c.broken = err
+	}
+	return err
+}
+
+// write sends one whole client message.
+func (c *Client) write(msg []byte) error {
+	if c.broken != nil {
+		return c.broken
+	}
+	c.conn.SetWriteDeadline(time.Now().Add(writeTimeout))
+	if _, err := c.conn.Write(msg); err != nil {
+		return c.fail(fmt.Errorf("vnc write: %v", err))
+	}
+	return nil
+}
 
 // Size returns the screen size in pixels.
 func (c *Client) Size() image.Point { return c.fb.Bounds().Size() }
@@ -150,8 +187,7 @@ func (c *Client) Pointer(p image.Point, mask byte) error {
 	msg := []byte{5, mask, 0, 0, 0, 0}
 	binary.BigEndian.PutUint16(msg[2:], uint16(p.X))
 	binary.BigEndian.PutUint16(msg[4:], uint16(p.Y))
-	_, err := c.conn.Write(msg)
-	return err
+	return c.write(msg)
 }
 
 // Click moves next to p, onto p, then presses and releases the left
@@ -166,7 +202,7 @@ func (c *Client) Click(p image.Point) error {
 		msg := []byte{5, s.mask, 0, 0, 0, 0}
 		binary.BigEndian.PutUint16(msg[2:], uint16(s.at.X))
 		binary.BigEndian.PutUint16(msg[4:], uint16(s.at.Y))
-		if _, err := c.conn.Write(msg); err != nil {
+		if err := c.write(msg); err != nil {
 			return err
 		}
 		time.Sleep(c.ClickHold)
@@ -193,7 +229,7 @@ func (c *Client) Key(k Key) error {
 	for _, down := range []byte{1, 0} {
 		msg := []byte{4, down, 0, 0, 0, 0, 0, 0}
 		binary.BigEndian.PutUint32(msg[4:], uint32(k))
-		if _, err := c.conn.Write(msg); err != nil {
+		if err := c.write(msg); err != nil {
 			return err
 		}
 	}
@@ -274,52 +310,71 @@ func (c *Client) request(r image.Rectangle, incremental bool) error {
 	binary.BigEndian.PutUint16(msg[4:], uint16(r.Min.Y))
 	binary.BigEndian.PutUint16(msg[6:], uint16(r.Dx()))
 	binary.BigEndian.PutUint16(msg[8:], uint16(r.Dy()))
-	_, err := c.conn.Write(msg)
-	return err
+	return c.write(msg)
 }
 
 // readUpdate reads server messages until one framebuffer update has been
 // applied to the mirror. It waits at most wait for a message to start;
-// once one starts, it is read in full so the stream stays in sync.
+// once one starts, it is read in full so the stream stays in sync. A
+// timeout while waiting for a message to start leaves the connection
+// usable. Any other error breaks it.
 func (c *Client) readUpdate(wait time.Duration) error {
+	if c.broken != nil {
+		return c.broken
+	}
 	for {
 		c.conn.SetReadDeadline(time.Now().Add(wait))
 		msgType, err := c.r.ReadByte()
 		if err != nil {
-			return err
+			if isTimeout(err) {
+				return err
+			}
+			return c.fail(fmt.Errorf("vnc read: %v", err))
 		}
 		c.conn.SetReadDeadline(time.Now().Add(bodyTimeout))
-		switch msgType {
-		case 0: // FramebufferUpdate
-			hdr := make([]byte, 3)
-			if _, err := io.ReadFull(c.r, hdr); err != nil {
-				return err
-			}
-			for i := 0; i < int(binary.BigEndian.Uint16(hdr[1:])); i++ {
-				if err := c.readRect(); err != nil {
-					return err
-				}
-			}
-			return nil
-		case 1: // SetColourMapEntries
-			hdr := make([]byte, 5)
-			if _, err := io.ReadFull(c.r, hdr); err != nil {
-				return err
-			}
-			if _, err := io.CopyN(io.Discard, c.r, int64(binary.BigEndian.Uint16(hdr[3:]))*6); err != nil {
-				return err
-			}
-		case 2: // Bell
-		case 3: // ServerCutText
-			if _, err := io.CopyN(io.Discard, c.r, 3); err != nil {
-				return err
-			}
-			if _, err := c.readString(); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("unknown server message type %d", msgType)
+		done, err := c.readMessage(msgType)
+		if err != nil {
+			// %v, not %w: a stall inside a message is not a harmless timeout.
+			return c.fail(fmt.Errorf("vnc read: %v", err))
 		}
+		if done {
+			return nil
+		}
+	}
+}
+
+// readMessage reads the rest of one server message. It reports true for
+// a framebuffer update.
+func (c *Client) readMessage(msgType byte) (bool, error) {
+	switch msgType {
+	case 0: // FramebufferUpdate
+		hdr := make([]byte, 3)
+		if _, err := io.ReadFull(c.r, hdr); err != nil {
+			return false, err
+		}
+		for i := 0; i < int(binary.BigEndian.Uint16(hdr[1:])); i++ {
+			if err := c.readRect(); err != nil {
+				return false, err
+			}
+		}
+		return true, nil
+	case 1: // SetColourMapEntries
+		hdr := make([]byte, 5)
+		if _, err := io.ReadFull(c.r, hdr); err != nil {
+			return false, err
+		}
+		_, err := io.CopyN(io.Discard, c.r, int64(binary.BigEndian.Uint16(hdr[3:]))*6)
+		return false, err
+	case 2: // Bell
+		return false, nil
+	case 3: // ServerCutText
+		if _, err := io.CopyN(io.Discard, c.r, 3); err != nil {
+			return false, err
+		}
+		_, err := c.readString()
+		return false, err
+	default:
+		return false, fmt.Errorf("unknown server message type %d", msgType)
 	}
 }
 
