@@ -23,6 +23,9 @@ type DryRun struct {
 	holds   map[int]int // screen index -> captures left before it advances
 	ignore  int         // clicks still to ignore
 	actions []Action
+
+	polled   bool
+	polledAt int
 }
 
 // Action is one pointer or key action a DryRun was asked to perform.
@@ -137,6 +140,25 @@ func (d *DryRun) Key(k vnc.Key) error {
 
 func (d *DryRun) KeyDown(k vnc.Key) error { return d.note(Action{Kind: "keydown", Key: k}) }
 func (d *DryRun) KeyUp(k vnc.Key) error   { return d.note(Action{Kind: "keyup", Key: k}) }
+
+// Mirror returns region r of the current screenshot. Unlike Capture it
+// never counts towards a Hold.
+func (d *DryRun) Mirror(r image.Rectangle) *image.RGBA {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := image.NewRGBA(image.Rect(0, 0, r.Dx(), r.Dy()))
+	draw.Draw(out, out.Bounds(), d.screens[d.at], r.Min, draw.Src)
+	return out
+}
+
+// Poll reports whether the screenshot changed since the last Poll.
+func (d *DryRun) Poll(image.Rectangle, time.Duration) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	changed := !d.polled || d.at != d.polledAt
+	d.polled, d.polledAt = true, d.at
+	return changed, nil
+}
 
 // Actions returns every pointer and key action asked for, in order.
 func (d *DryRun) Actions() []Action {

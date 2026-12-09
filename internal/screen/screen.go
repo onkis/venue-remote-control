@@ -122,6 +122,20 @@ func (sc *Screen) Drag(name string, from, to image.Point, steps int, hold time.D
 	return err
 }
 
+// Type types text, logged under name. The text itself is in the log.
+func (sc *Screen) Type(name, text string) error {
+	err := sc.s.Type(text)
+	sc.Log.record("type", name+": "+text, nil, err, nil)
+	return err
+}
+
+// Key presses and releases key k, logged under name.
+func (sc *Screen) Key(name string, k vnc.Key) error {
+	err := sc.s.Key(k)
+	sc.Log.record("key", name, nil, err, nil)
+	return err
+}
+
 // WithKey runs fn with key k held down, and releases it afterwards even
 // if fn fails. Use it for modified clicks such as Ctrl-click.
 func (sc *Screen) WithKey(k vnc.Key, fn func() error) error {

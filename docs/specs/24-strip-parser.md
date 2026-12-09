@@ -17,6 +17,7 @@ Turn one image of the Inputs page's bottom band into values for all 56 strips (c
 - **Selected:** the strip with the blue highlight.
 - **Empty bank:** strips with no meter or fader drawn (41–48 in the reference frame) are reported as absent.
 - The parser is a pure function: image in, values out. No VNC calls.
+- **Console for the hub:** this spec also supplies the real `mixer.Console` (spec 23): `Page` from the page-tab templates, `Selected` from the blue marker, `Select` by clicking the strip's meter with the fast hold and waiting for the marker, `ShowPage` by clicking the tab. Checked on the console with a short live run: select a channel through the hub and watch it come back.
 
 ## Acceptance
 

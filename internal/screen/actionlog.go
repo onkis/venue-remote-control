@@ -44,6 +44,12 @@ func (l *ActionLog) record(action, target string, at *image.Point, err error, sh
 	l.write(Entry{Action: action, Target: target}, at, err, shot)
 }
 
+// Record writes an entry for an action that is not a single click, such
+// as a whole command made of several clicks.
+func (l *ActionLog) Record(action, target string, err error) {
+	l.record(action, target, nil, err, nil)
+}
+
 // recordDrag writes one entry for a whole drag.
 func (l *ActionLog) recordDrag(target string, from, to image.Point, steps int, err error) {
 	l.write(Entry{Action: "drag", Target: target, ToX: &to.X, ToY: &to.Y, Steps: steps}, &from, err, nil)

@@ -69,7 +69,7 @@ Build in order. Each spec is small and stands alone.
 | 20 | [Mixer spike (gate)](20-mixer-spike.md) | Walk | passed ([report](../spikes/20-mixer-report.md)); operator-collision test still open |
 | 21 | [VNC transport](21-vnc-transport.md) | Walk | done |
 | 22 | [Pointer and key primitives](22-pointer-keys.md) | Walk | done |
-| 23 | [Mixer hub](23-mixer-hub.md) | Walk | |
+| 23 | [Mixer hub](23-mixer-hub.md) | Walk | done (fake console only; real console in spec 24) |
 | 24 | [Strip parser](24-strip-parser.md) | Walk | |
 | 25 | [Demo simulator](25-demo-simulator.md) | Walk | |
 | 26 | [Web server and protocol](26-web-server.md) | Walk | |
