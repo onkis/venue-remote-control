@@ -1,6 +1,6 @@
 # 01b: Text Reader
 
-**Phase:** Walk. **Package:** `internal/text`. Added after spec 01 because specs 02, 03, 04, 06 and 16 must read names on screen. Mike chose a console-font reader over OCR (2026-10-18), to keep one portable, pure-Go binary.
+**Phase:** Walk. **Package:** `internal/text`. Added after spec 01 because spec 02 and later specs must read names on screen (originally 03, 04, 06 and 16, now archived; the mixer uses it in specs 31, 33 and 34). Mike chose a console-font reader over OCR (2026-10-18), to keep one portable, pure-Go binary.
 
 ## Goal
 

@@ -1,3 +1,5 @@
+> **Superseded 2026-12-09.** The project goal is now the HTML mixer: see `docs/specs/README.md` and `docs/mixer-design.md`. The text below is the original brief.
+
 # Project
 
 I have an Avid Venue Profile Mix Rack System 48x32 at my church

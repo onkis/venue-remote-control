@@ -2,81 +2,105 @@
 
 ## Goal
 
-Rotating volunteers at FOH press **one button** and confirm this week's lineup from Planning Center. The Avid VENUE Profile + Mix Rack (48x32) then configures itself:
+`venue serve` is one static Go binary that serves a touch-friendly **HTML5 mixing GUI** for the Avid VENUE Profile + Mix Rack (48x32, VENUE 3.1.1.286), driven over ECx (VNC). Any browser on the church network or Tailscale (iPad, laptop, phone) can:
 
-1. The baseline show file loads.
-2. Each person's stage input is patched.
-3. Each person's Input Channel Preset loads onto the slot they use that week.
+1. See live meters for all inputs, and read them from a standalone meter feed.
+2. Mix: faders, mutes, solos, pan, aux sends, snapshots.
+3. Edit a channel: gain, HPF, EQ, dynamics.
+4. Control outputs: main, aux masters, groups, VCAs.
 
-After Sunday, Mike or an agent can remotely save a channel as that person's preset.
+The look is modeled on the Violet Audio dMix-128 web console. The design is in [`docs/mixer-design.md`](../mixer-design.md).
+
+This goal replaced the earlier one (one-button Planning Center lineup setup) on 2026-12-09. The old specs 03–16 are in [`archive/`](archive/README.md).
 
 ## Anti-goals
 
-- No remote or agent writes inside a PCO service or rehearsal window. Actions started at the FOH Mac are always allowed.
-- Never touch outputs. Aux sends may change only on **whitelisted** auxes.
+- No build step, no Node toolchain, no cgo.
+- No copying of Violet Audio code or image assets. Only colours and layout are borrowed; the UI is written from scratch.
+- No rate or latency is stated as fact until spec 20 has measured it on the console.
 
 ## Key facts
 
-These facts come from the VENUE Profile Guide (`venue-manual.pdf`, kept local and not committed):
+From the VENUE Profile Guide (`venue-manual.pdf`, kept local and not committed):
 
 - ECx Ethernet Control is **VNC remote desktop** (ch. 30). It has no command API, so all control is screen automation over VNC.
-- An Input Channel Preset (p. 54) stores the input name, gain, EQ, dynamics, HPF, fader, aux sends and bus routing.
-  - It does **not** store patchbay assignments or plug-in insert assignments and their in/out state.
-  - It loads into one channel at a time, from the Channel Presets window on the Inputs page.
-- Show files load from the Filing page.
+
+From this repo's own measurements (`docs/spikes/00-vnc-report.md`, specs 01 and 02):
+
+- The console runs UltraVNC at 1024x768. It answers non-incremental requests from a stale cache, so the client reads the full screen once on connect and uses incremental requests after that.
+- The client (`internal/vnc`) speaks Raw encoding only. A full frame took 2.5–4.5 s over Wi-Fi. Wired has not been measured.
+- A click shows on screen in a median of 96 ms, but the driver holds each of four pointer states for 150 ms (about 600 ms per click) because the VENUE UI ignores fast clicks. A faster click has not been proven to fail.
+- The console sometimes ignores a remote click while someone is touching the surface.
+- The remote pointer and the selected channel are shared with the FOH screen.
+
+From `testdata/screens/3.1.1.286/inputs.png`:
+
+- The Inputs page shows a bottom band with channels 1–48 and FX 1–8 at once: a meter, a mute cell, and a mini fader per strip.
+- Each strip is about 12 px wide, the meter about 60–85 px tall, and the fader travel about 70 px. Reading or dragging a mini fader is coarse (about 1 dB per pixel at best).
+- Channel names, pan, gain, EQ, dynamics and exact fader values are shown only for the **selected** channel.
 
 ## Stack
 
 - Go, built as one static `venue` binary with no cgo.
-- VNC: an existing RFB library, or a small in-house client if no library works with ECx.
-- Template matching: pure-Go pixel matching. No OpenCV.
-- CLI: `cobra`. MCP: `modelcontextprotocol/go-sdk`.
-- Planning Center (PCO) API and the confirm page: `net/http`.
+- VNC: the in-house RFB client in `internal/vnc`.
+- Template matching and text reading: pure-Go pixel matching (`internal/screen`, `internal/text`). No OpenCV, no OCR.
+- CLI: `cobra`.
+- Web: `net/http` with `embed`. Plain HTML, CSS and ES modules. One WebSocket library, chosen in spec 26.
 - The FOH Mac connects to the ECx port by wired Ethernet. Tailscale gives remote access.
 
 ## Specs
 
 Build in order. Each spec is small and stands alone.
 
-| # | Spec | Phase |
-|---|------|-------|
-| 00 | [VNC spike (gate)](00-vnc-spike.md) | Walk |
-| 01 | [VNC driver core](01-vnc-driver.md) | Walk |
-| 01b | [Text reader](01b-text-reader.md) | Walk |
-| 02 | [Show file load](02-show-load.md) | Walk |
-| 03 | [Channel preset load](03-preset-load.md) | Walk |
-| 04 | [Channel preset save](04-preset-save.md) | Walk |
-| 05 | [Catalog](05-catalog.md) | Walk |
-| 06 | [Patch input](06-patch-input.md) | Crawl |
-| 07 | [Aux guard](07-aux-guard.md) | Crawl |
-| 08 | [Lineup apply](08-lineup-apply.md) | Crawl |
-| 09 | [PCO reader](09-pco-reader.md) | Crawl |
-| 10 | [Slot assigner](10-slot-assigner.md) | Crawl |
-| 11 | [One-button confirm page](11-confirm-page.md) | Crawl |
-| 12 | [Safety lock](12-safety-lock.md) | Crawl |
-| 13 | [MCP server](13-mcp-server.md) | Run |
-| 14 | [Remote save flow](14-remote-save.md) | Run |
-| 15 | [Per-person plug-in presets (optional)](15-plugin-presets.md) | Run |
-| 16 | [Drift and health check](16-health-check.md) | Run |
+| # | Spec | Phase | Status |
+|---|------|-------|--------|
+| 00 | [VNC spike (gate)](00-vnc-spike.md) | Walk | done |
+| 01 | [VNC driver core](01-vnc-driver.md) | Walk | done |
+| 01b | [Text reader](01b-text-reader.md) | Walk | done |
+| 02 | [Show file load](02-show-load.md) | Walk | done |
+| 20 | [Mixer spike (gate)](20-mixer-spike.md) | Walk | |
+| 21 | [VNC transport](21-vnc-transport.md) | Walk | |
+| 22 | [Pointer and key primitives](22-pointer-keys.md) | Walk | |
+| 23 | [Mixer hub](23-mixer-hub.md) | Walk | |
+| 24 | [Strip parser](24-strip-parser.md) | Walk | |
+| 25 | [Demo simulator](25-demo-simulator.md) | Walk | |
+| 26 | [Web server and protocol](26-web-server.md) | Walk | |
+| 27 | [Meter feed](27-meter-feed.md) | Walk | |
+| 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | |
+| 29 | [MIX view](29-mix-view.md) | Crawl | |
+| 30 | [Console writes](30-console-writes.md) | Crawl | |
+| 31 | [Channel names](31-channel-names.md) | Crawl | |
+| 32 | [Aux sends](32-aux-sends.md) | Crawl | |
+| 33 | [Snapshots](33-snapshots.md) | Crawl | |
+| 34 | [Numeric reader and GAIN view](34-numeric-gain.md) | Run | |
+| 35 | [Channel EDIT view](35-edit-view.md) | Run | |
+| 36 | [Outputs](36-outputs.md) | Run | |
+| 37 | [Console screen peek](37-screen-peek.md) | Run | |
+
+Numbers 03–19 are not used, so the archived specs keep their numbers.
+
+**V1** is specs 20–30: live meters, the meter feed, and MIX with working faders, mutes and solos.
 
 ## Decisions
 
 ### Mike's decisions
 
-- Baseline is a show file.
-- Person presets are Input Channel Presets, one per person.
-- Save overwrites the existing preset. No history is kept.
-- Aux sends follow a whitelist.
-- The service lock blocks only remote writes.
 - The stack is Go.
 - Phases are Walk, Crawl, Run.
+- Specs are small and compartmentalized.
+- The text reader is a console-font reader, not OCR (2026-10-18).
+- **The project goal is the HTML mixer** (2026-12-09).
+- **There is no service lock.** Remote writes are allowed at any time, including during services (2026-12-09).
+- **Outputs are fully allowed.** Main, aux masters, groups and VCAs are normal mixer controls with no guard (2026-12-09).
+- **Specs 03–16 are archived** (2026-12-09).
+- **Spec 20 gates the speed numbers** (2026-12-09).
 
 ### Claude's calls
 
 Mike can override these:
 
-- Spec 00 is a hard gate.
-- Patching is a separate step from preset loading.
-- The aux-guard mechanism is picked by a spike.
-- Plug-in presets are optional.
-- Development runs against VENUE Standalone first, if it can be driven over VNC.
+- Spec 20 is a hard gate: nothing after it is built until it passes.
+- The mixer plan's role modes, Master Lock, aux whitelist and confirmation guards are dropped, following the two decisions above. The action log stays.
+- The UI is DOM and CSS for layout and controls, with `<canvas>` for meters and curves.
+- Read-only features (meters) ship before writes.
+- Fader writes use whichever method spec 20 shows is accurate: drag, or select the channel and type the value.

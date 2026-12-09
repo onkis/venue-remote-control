@@ -29,7 +29,7 @@ ClickOn(ctx, s Session, tmpl) error          // find, click, then verify the scr
 - **Checks must use incremental update requests.** UltraVNC answers non-incremental requests from a stale cache.
 - Clicks are slow: move, press, release, holding each state for 150 ms.
 - Connect in shared mode.
-- Reconnect automatically if the connection drops. Each action has a timeout.
+- Reconnect automatically if the connection drops. Each action has a timeout. (Reconnect was not built here; it moved to spec 21.)
 - Templates are PNG crops in `assets/templates/<version>/`.
 - On connect, the driver checks the console's resolution and software version against the values recorded in spec 00. **If either differs, the driver refuses to run.**
 - **Dry-run:** a `Session` implementation that replays recorded screenshots and logs each planned action without sending it.
@@ -47,7 +47,7 @@ ClickOn(ctx, s Session, tmpl) error          // find, click, then verify the scr
 - `assets`: embedded templates per version, under `assets/templates/<version>/manifest.json` and one PNG per template.
 - `internal/config`: reads `VENUE_VNC_ADDR`, `VENUE_VNC_PASSWORD` and `VENUE_VERSION` from the environment, with `.env` as a fallback.
 - `cmd/venue`: `venue screen grab [-o file] [--skip-profile-check]` and `venue screen crop`.
-- **Guard limitation:** the version check is a UI fingerprint (the status-bar labels plus the 1024x768 size), not a read of the version string. A VENUE update that leaves the status bar unchanged would get through. Spec 16 (`venue doctor`) reads the real version from Options > System.
+- **Guard limitation:** the version check is a UI fingerprint (the status-bar labels plus the 1024x768 size), not a read of the version string. A VENUE update that leaves the status bar unchanged would get through. Reading the real version from Options > System was planned in archived spec 16 and is not built.
 
 ## Acceptance
 
