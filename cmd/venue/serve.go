@@ -26,6 +26,7 @@ import (
 // connection is made, and remade after a drop, in the background.
 func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	envFile, _ := cmd.Flags().GetString("env-file")
+	typeFaders, _ := cmd.Flags().GetBool("type-faders")
 	cfg, err := config.Load(envFile)
 	if err != nil {
 		return nil, "", err
@@ -54,7 +55,7 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots")})
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders})
 	if err != nil {
 		logFile.Close()
 	}
@@ -155,6 +156,7 @@ func serveCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "address to listen on")
 	cmd.Flags().BoolVar(&demo, "demo", false, "run a pretend console; needs no VENUE and no settings")
+	cmd.Flags().Bool("type-faders", false, "set faders by typing the value (exact, about 0.7 s) instead of dragging the console's fader")
 	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")
 	cmd.Flags().Uint64Var(&seed, "demo-seed", 1, "seed for the demo's meters")

@@ -68,6 +68,7 @@ func writer(t *testing.T, frames ...string) (*Live, *screen.DryRun, *syncBuffer)
 	}
 	l.times = writeTimes{cell: 40 * time.Millisecond, boxOpen: 40 * time.Millisecond, fader: 40 * time.Millisecond, settle: 300 * time.Millisecond, attempts: 3}
 	l.settle = 0
+	l.typeFaders = true // the tests below that type say so; drag tests switch it off
 	t.Cleanup(l.Close)
 	eventually(t, "the first read", func() bool { return l.State().Status.Page != "" })
 	return l, d, log
@@ -447,5 +448,83 @@ func TestFaderTextIsAlwaysANumber(t *testing.T) {
 		if got, err := faderText(v); err == nil {
 			t.Errorf("faderText(%v) = %q, want an error", v, got)
 		}
+	}
+}
+
+// dragger is writer with faders set by dragging, as serve does it.
+func dragger(t *testing.T, frames ...string) (*Live, *screen.DryRun, *syncBuffer) {
+	l, d, log := writer(t, frames...)
+	if err := l.Do(bg, Command{Name: "drag mode", Priority: Write, Run: func(*Turn) error { l.typeFaders = false; return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	return l, d, log
+}
+
+func TestSetFaderDragsTheLargeFader(t *testing.T) {
+	// Channel 28 at -2.9 dB: the large fader's cap is at row 235. At
+	// -5 dB it is at row 246. The pointer grabs 17 rows into the cap.
+	l, d, log := dragger(t, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	if len(a) != 1 || a[0].Kind != "drag" || a[0].At != image.Pt(76, 252) || a[0].To != image.Pt(76, 263) {
+		t.Fatalf("actions = %+v, want one drag from (76,252) to (76,263)", a)
+	}
+	c := l.State().Controls["in.28.fader"]
+	if c.Value != -5.0 || !c.Approx || c.From != FromClient {
+		t.Errorf("state = %+v, want -5, approximate, from the client", c)
+	}
+	// The band still shows the cap where -5 puts it: the value stays.
+	time.Sleep(60 * time.Millisecond)
+	if c := l.State().Controls["in.28.fader"]; c.Value != -5.0 {
+		t.Errorf("after more polls state = %+v", c)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Reached != "-5.0 dB" {
+		t.Errorf("log = %+v", w)
+	}
+	// Asking for a value on the same pixel sends nothing more.
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(did(d)); n != 1 {
+		t.Errorf("a value on the same pixel sent %d more actions", n-1)
+	}
+}
+
+func TestDragThatDoesNotMoveTheFaderFails(t *testing.T) {
+	l, d, log := dragger(t, "inputs-ch28-clear.png")
+	err := l.Set(bg, "in.28.fader", -5.0)
+	if err == nil || !strings.Contains(err.Error(), "did not reach -5.0 dB after 3 attempts") {
+		t.Fatalf("err = %v", err)
+	}
+	a := did(d)
+	if len(a) != 3 {
+		t.Fatalf("actions = %+v, want three drags", a)
+	}
+	for _, x := range a {
+		if x.Kind != "drag" || x.At != image.Pt(76, 252) {
+			t.Errorf("action %+v, want a drag starting on the cap", x)
+		}
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Screenshot == "" {
+		t.Errorf("log = %+v", w)
+	}
+}
+
+func TestDragRefusesAHeldFaderAndDragsToOff(t *testing.T) {
+	l, d, _ := dragger(t, "inputs-ch28-held.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); !errors.Is(err, ErrHeld) {
+		t.Fatalf("err = %v, want ErrHeld", err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	// Off: the drag goes past the bottom row (380), which the fader
+	// cannot pass.
+	l2, d2, _ := dragger(t, "inputs-ch28-clear.png")
+	_ = l2.Set(bg, "in.28.fader", FaderOff)
+	if a := did(d2); len(a) == 0 || a[0].To != image.Pt(76, 380+6+17) {
+		t.Errorf("actions = %+v, want a drag to below the bottom of the travel", a)
 	}
 }

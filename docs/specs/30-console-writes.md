@@ -47,9 +47,21 @@ A `set` from the browser changes the real console: fader, mute, solo and pan for
 - A write to a strip on the other page switches the console to that page first.
 - **UI:** the `MIX` view now shows only the strips of the page the console is on (inputs and FX, or auxes, groups and VCAs), and switches with the `INPUTS` / `OUTPUTS` buttons. The console reads one page at a time, so the other page's strips would be out of date.
 
+### Faders are dragged, not typed (Mike's decision, 2026-12-09)
+
+Mike chose lower latency over exactness. A fader write now drags the selected strip's large panel fader; typing is kept behind `serve --type-faders`.
+
+- **How:** select the strip, find the cap's top row on the large fader (column x = 76: a near-white row under a black one), press 17 rows into the cap, move to the target row, release, then poll until the cap shows at the target row. If it lands elsewhere the next try drags from where it is. Three tries.
+- **Precision:** one pixel of the large fader: about 0.23 dB from +12 to 0, 0.2 dB to -20, 0.5 dB to -30, then 1–3 dB per pixel down to -90. Off is a drag past the bottom of the travel (cap row 380, measured).
+- **Values:** state holds the requested value, marked approximate (`≈` in the UI), for as long as the band's small fader stays within a pixel of it.
+- A request for a value on the pixel the fader is already on sends nothing.
+- Held-fader refusal and operator-wins are unchanged.
+- **Console run, input channel 25, Mike's go-ahead:** fader 50/50, p50 273 ms, p90 296 ms, max 339 ms, one drag per write (51 drags for 51 writes). Mute as before (p50 198 ms). Typing took 687 ms.
+- **Not run on the console:** dragging on the Outputs page. Its panel shows the same fader in the same place in `outputs.png`; the taper and bottom row are assumed the same.
+- The button is pressed and released for each write. Holding it down across a whole finger drag would be faster still and is not built.
+
 ### Not built
 
-- **Dragging the large panel fader** while a finger moves. Every fader change is typed. While dragging in the browser the UI sends every 100 ms and the hub keeps only the newest, so the console follows in steps of one typed write each. At about 0.7 s per write a dragged fader reaches the console in steps well under two a second. If that is too coarse in use, build the drag.
 - **Pan.** The pan box's place and what it accepts were not measured in spike 20, and text the console cannot parse resets a control. It needs a short look at the console first. The real console publishes no pan control, so the UI shows none.
 - **The main fader:** it is not in a band and is not read yet (spec 36).
 

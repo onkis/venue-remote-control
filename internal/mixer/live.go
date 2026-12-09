@@ -32,6 +32,8 @@ type Live struct {
 	settle time.Duration
 	times  writeTimes
 	log    *screen.ActionLog
+	// typeFaders: see Options.TypeFaders.
+	typeFaders bool
 	// boxHold is how long the click on the fader box is held.
 	boxHold time.Duration
 	// exact holds fader values this program typed. The band can only
@@ -73,7 +75,7 @@ const pageWait = 4 * time.Second
 // layout. Options.OnFrame is replaced.
 func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 	l := &Live{meterCast: newMeterCast(), layout: layout, bands: map[string][]slot{}, pages: map[string][]string{}, settle: pageSettle,
-		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, exact: map[string]float64{}}
+		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, typeFaders: opt.TypeFaders, exact: map[string]float64{}}
 	for _, page := range []string{PageInputs, PageOutputs} {
 		band, ok := layout.Bands[page]
 		if !ok {

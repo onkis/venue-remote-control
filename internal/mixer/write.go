@@ -29,6 +29,8 @@ var (
 // are several times what spike 20 measured.
 type writeTimes struct {
 	cell     time.Duration // a mute or solo cell to change after a click (measured 50–130 ms)
+	drag     time.Duration // the large fader to show where a drag left it
+	dragHold time.Duration // between the pointer events of a drag
 	boxRest  time.Duration // the pointer to rest on the fader box before the click
 	boxOpen  time.Duration // the fader box to open after a click
 	fader    time.Duration // the fader to move after Enter (measured about 300 ms from the click)
@@ -36,7 +38,7 @@ type writeTimes struct {
 	attempts int
 }
 
-var defaultWriteTimes = writeTimes{boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+var defaultWriteTimes = writeTimes{drag: 600 * time.Millisecond, dragHold: 20 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
 
 // where finds a strip in a band.
 type where struct {
@@ -70,7 +72,12 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 	case "mute", "solo":
 		run = func(t *Turn) (string, error) { return l.setCell(t, id, loc, param, v.(bool)) }
 	case "fader":
-		run = func(t *Turn) (string, error) { return l.setFader(t, id, loc, v.(float64), before, known) }
+		run = func(t *Turn) (string, error) {
+			if l.typeFaders {
+				return l.setFader(t, id, loc, v.(float64), before, known)
+			}
+			return l.dragFader(t, id, loc, v.(float64), before, known)
+		}
 	default:
 		// Pan needs its box found and its typing format measured on the
 		// console first: text the console cannot parse resets a control.
@@ -228,6 +235,97 @@ func sameSpot(band strip.Band, value, shown float64) bool {
 	}
 	d := row(value) - row(shown)
 	return d >= -1 && d <= 1
+}
+
+// dragFader moves the selected channel's large fader to the pixel
+// nearest a value: press on the cap, move, release. The fader follows
+// the pointer pixel for pixel (spike 20), so the result is good to one
+// pixel of its travel: about a quarter dB above -20, coarser below.
+func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Control, known bool) (string, error) {
+	if _, err := faderText(want); err != nil {
+		return "", err
+	}
+	band := l.layout.Bands[loc.page]
+	f := l.layout.Panel.Fader
+	off := want <= FaderOff
+	target := f.InfRow
+	if !off {
+		target = f.Row(want)
+	}
+	reached := ""
+	for attempt := 0; attempt < l.times.attempts; attempt++ {
+		s, _, err := l.read(t, loc)
+		if err != nil {
+			return reached, err
+		}
+		if !s.HasFader {
+			return reached, errors.New("no fader found on this strip")
+		}
+		shown := faderValue(s.FaderDB)
+		reached = formatDB(shown)
+		if s.Touched {
+			return reached, ErrHeld
+		}
+		if attempt == 0 && known && l.operatorMoved(id, band, before, shown) {
+			delete(l.exact, id)
+			t.SetApprox(id, shown, FromConsole)
+			return reached, ErrOperatorMoved
+		}
+		if err := t.Select(loc.n); err != nil {
+			return reached, err
+		}
+		img, err := t.Refresh()
+		if err != nil {
+			return reached, err
+		}
+		if l.layout.Panel.BoxState(img) == strip.BoxOpen {
+			// Someone left the value box open; close it, entering nothing.
+			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		cur, ok := f.CapRow(img)
+		if !ok || !band.IsSelected(img, loc.n) {
+			continue // the panel is still drawing, or the selection moved
+		}
+		done := func(row int) (string, error) {
+			l.exact[id] = want
+			t.SetApprox(id, want, FromClient)
+			if off {
+				return "-INF", nil
+			}
+			return formatDB(f.DB(row)), nil
+		}
+		if cur == target {
+			return done(cur)
+		}
+		x := f.X
+		to := target
+		if off {
+			to += 6 // push past the bottom; the fader stops at its end
+		}
+		if err := t.Screen().Drag("large fader of "+id, image.Pt(x, cur+f.Grab), image.Pt(x, to+f.Grab), 2, l.times.dragHold); err != nil {
+			return reached, err
+		}
+		l.park(t, loc)
+		now := cur
+		_, ok, err = l.watch(t, loc, l.times.drag, func(_ strip.Strip, img *image.RGBA) bool {
+			r, found := f.CapRow(img)
+			if found {
+				now = r
+			}
+			return found && r == target
+		})
+		if err != nil {
+			return reached, err
+		}
+		reached = formatDB(faderValue(f.DB(now)))
+		if ok {
+			return done(now)
+		}
+	}
+	return reached, fmt.Errorf("the fader did not reach %s after %d attempts", formatDB(want), l.times.attempts)
 }
 
 // setFader types an exact value into the selected channel's fader box.

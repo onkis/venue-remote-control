@@ -120,6 +120,10 @@ type Options struct {
 	// image the background poll sees. It is where the strip parser
 	// turns pixels into state (specs 24 and 27).
 	OnFrame func(t *Turn, img *image.RGBA)
+	// TypeFaders makes Live set a fader by typing its value into the
+	// panel's box: exact, but about 0.7 s a write. The default drags the
+	// panel's large fader: faster, and good to a pixel of its travel.
+	TypeFaders bool
 }
 
 type place struct {

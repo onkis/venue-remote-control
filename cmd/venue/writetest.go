@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -41,11 +42,13 @@ func writeTestCmd() *cobra.Command {
 			defer cancel()
 
 			muteID, faderID := stripID+".mute", stripID+".fader"
-			if stripID != mixer.StripID("in", channel) {
-				// An output strip is read only once the console shows Outputs.
-				if err := live.Set(ctx, mixer.PageControl, mixer.PageOutputs); err != nil {
-					return err
-				}
+			// A strip is read only once the console shows its page.
+			page := mixer.PageOutputs
+			if g := strings.SplitN(stripID, ".", 2)[0]; g == "in" || g == "fx" {
+				page = mixer.PageInputs
+			}
+			if err := live.Set(ctx, mixer.PageControl, page); err != nil {
+				return err
 			}
 			var mute0, fader0 mixer.Control
 			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
@@ -99,6 +102,7 @@ func writeTestCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
 	cmd.Flags().StringVar(&stripID, "strip", "", "a strip other than an input channel, such as aux.12 or vca.8")
+	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
 	return cmd
 }

@@ -70,7 +70,46 @@ type Panel struct {
 	// FaderBoxEdge is a point on the box's left border: black when the
 	// box is closed, white while it is open for typing.
 	FaderBoxEdge [2]int `json:"fader_box_edge"`
+	// Fader is the panel's large fader, which follows the pointer pixel
+	// for pixel when dragged.
+	Fader PanelFader `json:"fader"`
 }
+
+// PanelFader locates the selected channel's large fader.
+type PanelFader struct {
+	// X is a column through the middle of the cap and the track.
+	X int `json:"x"`
+	// Top and Bottom bound the rows searched for the cap's top edge.
+	Top    int `json:"top"`
+	Bottom int `json:"bottom"`
+	// Grab is how far below the cap's top row to press.
+	Grab int `json:"grab"`
+	// Taper lists the cap's top row at known levels, as for a Band.
+	Taper []TaperPoint `json:"taper"`
+	// InfRow is the cap's top row at minus infinity.
+	InfRow int `json:"inf_row"`
+}
+
+// CapRow finds the top row of the large fader's cap: a near-white row
+// directly under a black one (the track above it, or the cap's outline).
+func (f PanelFader) CapRow(img *image.RGBA) (int, bool) {
+	if f.X == 0 {
+		return 0, false
+	}
+	for y := f.Top; y <= f.Bottom; y++ {
+		c, above := img.RGBAAt(f.X, y), img.RGBAAt(f.X, y-1)
+		if c.R > 0xd8 && c.G > 0xd8 && c.B > 0xd8 && above.R < 0x20 && above.G < 0x20 && above.B < 0x20 {
+			return y, true
+		}
+	}
+	return 0, false
+}
+
+// DB converts a cap row of the large fader to a level.
+func (f PanelFader) DB(row int) float64 { return Band{Taper: f.Taper, InfRow: f.InfRow}.DB(row) }
+
+// Row converts a level to the nearest cap row of the large fader.
+func (f PanelFader) Row(db float64) int { return Band{Taper: f.Taper, InfRow: f.InfRow}.Row(db) }
 
 // FaderBoxState reads the fader value box.
 type FaderBoxState int
