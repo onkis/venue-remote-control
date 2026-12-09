@@ -359,9 +359,64 @@ func TestWritesGoToTheInputsPageFirst(t *testing.T) {
 	}
 }
 
+func TestOutputStripsAreWrittenOnTheOutputsPage(t *testing.T) {
+	for _, id := range []string{"aux.3", "group.2", "vca.1"} {
+		l, d, _ := writer(t, "outputs.png")
+		eventually(t, id+" read", func() bool { _, ok := l.State().Controls[id+".mute"]; return ok })
+		now := l.State().Controls[id+".mute"].Value.(bool)
+		// Asking for what it shows sends nothing.
+		if err := l.Set(bg, id+".mute", now); err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if a := did(d); len(a) != 0 {
+			t.Errorf("%s: actions = %+v, want none", id, a)
+		}
+		// Asking for the other state clicks that strip's mute cell. The
+		// recorded screen never changes, so the write then fails.
+		if err := l.Set(bg, id+".mute", !now); err == nil {
+			t.Fatalf("%s: want an error from a screen that never changes", id)
+		}
+		loc := l.where[id]
+		band := l.layout.Bands[PageOutputs]
+		x, _ := band.X(loc.n)
+		if loc.page != PageOutputs {
+			t.Fatalf("%s is on page %q", id, loc.page)
+		}
+		for _, c := range d.Clicks() {
+			if c != image.Pt(x+6, band.MuteY) {
+				t.Errorf("%s: clicked %v, want its mute cell %v", id, c, image.Pt(x+6, band.MuteY))
+			}
+		}
+		if len(d.Clicks()) != 3 {
+			t.Errorf("%s: %d clicks, want 3", id, len(d.Clicks()))
+		}
+	}
+	// A fader write on an output strip uses the same value box. Strip 46
+	// of the band is the one selected in the recording.
+	l, d, _ := writer(t, "outputs.png")
+	sel := ""
+	for id, loc := range l.where {
+		if loc.page == PageOutputs && loc.n == 46 {
+			sel = id
+		}
+	}
+	eventually(t, sel+" read", func() bool { _, ok := l.State().Controls[sel+".fader"]; return ok })
+	if err := l.Set(bg, sel+".fader", -5.0); err == nil {
+		t.Fatal("want an error from a screen that never changes")
+	}
+	if c := d.Clicks(); len(c) != 3 || c[0] != box {
+		t.Errorf("%s: clicks = %v, want three on the box", sel, c)
+	}
+	for _, a := range did(d) {
+		if a.Kind == "type" {
+			t.Errorf("typed %q into a box that never opened", a.Text)
+		}
+	}
+}
+
 func TestWhatCannotBeWrittenYet(t *testing.T) {
 	l, d, _ := writer(t, "inputs-ch28-clear.png")
-	for id, v := range map[string]any{"aux.1.mute": true, "vca.1.fader": 0.0, "in.28.pan": 10.0, "main.fader": 0.0} {
+	for id, v := range map[string]any{"in.28.pan": 10.0, "main.fader": 0.0, "main.mute": true} {
 		if err := l.Set(bg, id, v); !errors.Is(err, ErrNoWrites) {
 			t.Errorf("Set(%s) = %v, want ErrNoWrites", id, err)
 		}
@@ -375,7 +430,7 @@ func TestWhatCannotBeWrittenYet(t *testing.T) {
 	if a := did(d); len(a) != 0 {
 		t.Errorf("actions = %+v, want none", a)
 	}
-	if w := l.Writable(); len(w) != 2 || w[0] != "in" || w[1] != "fx" {
+	if w := l.Writable(); len(w) != 7 || w[0] != "in" || w[6] != "vca" {
 		t.Errorf("Writable = %v", w)
 	}
 }

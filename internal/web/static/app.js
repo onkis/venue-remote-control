@@ -195,6 +195,8 @@ function renderStatus() {
   const page = up && status.console?.connected ? status.console.page : "";
   $("page").textContent = page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
   renderPages();
+  mix.setPage(page);
+  renderBanks();
   levels.setStale(!up || !!stale);
   // The banner changes the height left for the view.
   bridge.relayout();
@@ -206,7 +208,7 @@ function renderHello(m) {
   badge.className = m.demo ? "demo" : "";
   badge.textContent = m.demo ? "DEMO" : m.read_only ? "LIVE · READ ONLY" : "LIVE";
   badge.classList.toggle("readonly", !m.demo && !!m.read_only);
-  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Input and FX faders, mutes and solos change the console; the other strips only show it." : "");
+  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Faders, mutes and solos change the console." : "");
   store.readOnly = !!m.read_only;
   store.writable = m.writable || null;
   mix.lockChanged();

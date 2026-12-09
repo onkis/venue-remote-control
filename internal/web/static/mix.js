@@ -5,6 +5,8 @@ import { groupStrips, drawMeter, readColors } from "./meters.js";
 import { MARKS, OFF, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 
 const kindOrder = ["in", "fx", "aux", "pq", "matrix", "group", "vca"];
+// Which strips each console page carries.
+const pageKinds = { inputs: ["in", "fx"], outputs: ["aux", "pq", "matrix", "group", "vca"] };
 const kindTag = { in: "", fx: "FX", aux: "AUX", pq: "PQ", matrix: "MTX", group: "GRP", vca: "VCA" };
 const doubleTapMs = 320;
 
@@ -44,6 +46,7 @@ export class MixView {
     this.store = store;
     this.levels = levels;
     this.fine = false;
+    this.page = ""; // the console page; "" shows every strip
     this.strips = new Map(); // strip id -> parts
     this.order = [];
     this.groups = [];
@@ -58,6 +61,16 @@ export class MixView {
 
   setFine(on) {
     this.fine = on;
+  }
+
+  // setPage shows only the strips of the console's page: the console
+  // reads and changes one page at a time, so the others would be stale.
+  setPage(page) {
+    if (!(page in pageKinds)) page = "";
+    if (page === this.page) return;
+    this.page = page;
+    this.rebuild();
+    this.bay.scrollLeft = 0;
   }
 
   // lockChanged marks the strips the server will not change.
@@ -94,7 +107,8 @@ export class MixView {
   // rebuild makes the strips match the controls the store knows.
   rebuild() {
     const have = this.store.ids().filter((id) => id.endsWith(".fader")).map((id) => stripOf(id)[0]);
-    const order = sortStrips(have);
+    const shown = pageKinds[this.page];
+    const order = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
     const master = have.includes("main") || this.levels.ids.some((id) => id.startsWith("main."));
     const key = order.join() + "|" + master + "|" + this.levels.ids.filter((id) => id.startsWith("main.")).join();
     if (key === this.key) return;

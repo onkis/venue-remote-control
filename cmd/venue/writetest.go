@@ -15,6 +15,7 @@ import (
 // one spare channel of the real console, timed, then put back.
 func writeTestCmd() *cobra.Command {
 	var channel, count int
+	var stripID string
 	cmd := &cobra.Command{
 		Use:   "write-test",
 		Short: "Time mute and fader sets on one spare channel of the console, then put it back",
@@ -24,8 +25,11 @@ func writeTestCmd() *cobra.Command {
 			"(the fader to within a pixel of the console's small fader, about 0.7 dB).",
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if channel < 1 {
-				return fmt.Errorf("--channel is required: the spare channel to test on")
+			if channel >= 1 && stripID == "" {
+				stripID = mixer.StripID("in", channel)
+			}
+			if stripID == "" {
+				return fmt.Errorf("--channel or --strip is required: the spare strip to test on")
 			}
 			out := cmd.OutOrStdout()
 			live, _, err := liveMixer(cmd)
@@ -36,7 +40,13 @@ func writeTestCmd() *cobra.Command {
 			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
 			defer cancel()
 
-			muteID, faderID := mixer.ID("in", channel, "mute"), mixer.ID("in", channel, "fader")
+			muteID, faderID := stripID+".mute", stripID+".fader"
+			if stripID != mixer.StripID("in", channel) {
+				// An output strip is read only once the console shows Outputs.
+				if err := live.Set(ctx, mixer.PageControl, mixer.PageOutputs); err != nil {
+					return err
+				}
+			}
 			var mute0, fader0 mixer.Control
 			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
 				st := live.State()
@@ -47,10 +57,10 @@ func writeTestCmd() *cobra.Command {
 					break
 				}
 				if time.Now().After(deadline) {
-					return fmt.Errorf("channel %d was not read from the console within 20 s (status: %+v)", channel, st.Status)
+					return fmt.Errorf("%s was not read from the console within 20 s (status: %+v)", stripID, st.Status)
 				}
 			}
-			fmt.Fprintf(out, "channel %d starts with mute %v, fader %v\n", channel, mute0.Value, fader0.Value)
+			fmt.Fprintf(out, "%s starts with mute %v, fader %v\n", stripID, mute0.Value, fader0.Value)
 			// Put the channel back whatever happens, on a fresh context.
 			defer func() {
 				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -88,6 +98,7 @@ func writeTestCmd() *cobra.Command {
 		},
 	}
 	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
+	cmd.Flags().StringVar(&stripID, "strip", "", "a strip other than an input channel, such as aux.12 or vca.8")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
 	return cmd
 }

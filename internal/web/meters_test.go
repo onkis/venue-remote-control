@@ -332,7 +332,7 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 	if st.Controls["in.6.fader"].Value != -8.1 || st.Controls["in.6.fader"].From != mixer.FromConsole {
 		t.Errorf("in.6.fader = %+v, want -8.1 read from the console", st.Controls["in.6.fader"])
 	}
-	c.set(1, "aux.6.mute", true)
+	c.set(1, "main.mute", true)
 	if m := c.until("a reply", func(m msg) bool { return m.Seq == 1 }); m.Type != "error" || !strings.Contains(m.Message, "not built") {
 		t.Errorf("set on the real console: %+v", m)
 	}

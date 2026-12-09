@@ -44,9 +44,11 @@ type where struct {
 	n    int // position in the band, from 1
 }
 
-// Writable lists the strip groups Set can change: the Inputs page's.
-// Output strips wait for spec 36.
-func (l *Live) Writable() []string { return []string{"in", "fx"} }
+// Writable lists the strip groups Set can change: every strip the two
+// bands show with a fader. The main fader is not in a band.
+func (l *Live) Writable() []string {
+	return []string{"in", "fx", "aux", "pq", "matrix", "group", "vca"}
+}
 
 // set is Set for everything but PageControl.
 func (l *Live) set(ctx context.Context, id string, value any) error {
@@ -59,8 +61,8 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		return err
 	}
 	loc, ok := l.where[StripID(group, num)]
-	if !ok || loc.page != PageInputs {
-		return fmt.Errorf("%s: changing this strip is not built yet (spec 36): %w", id, ErrNoWrites)
+	if !ok {
+		return fmt.Errorf("%s: changing this strip is not built yet: %w", id, ErrNoWrites)
 	}
 	before, known := l.get(id)
 	var run func(t *Turn) (reached string, err error)
