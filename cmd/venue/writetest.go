@@ -102,6 +102,7 @@ func writeTestCmd() *cobra.Command {
 	}
 	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
 	cmd.Flags().StringVar(&stripID, "strip", "", "a strip other than an input channel, such as aux.12 or vca.8")
+	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on the fader between sets")
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
 	return cmd

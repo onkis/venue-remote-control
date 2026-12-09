@@ -65,7 +65,22 @@ Mike chose lower latency over exactness. A fader write now drags the selected st
   - The drag itself is now press, one move, release with 10 ms between events (was four events 20 ms apart).
   - Channel 25, 30 sets: p50 176 ms with 20 ms between events, 139 ms with 8 ms; no failures, one drag per write. Before these changes: 273 ms.
 - `serve --timing` logs every browser set: wait in the browser, queue and run time on the server, and the stages of the write.
-- The button is pressed and released for each write. Holding it down across a whole finger drag would be faster still and is not built.
+- **Browser send interval:** 40 ms, down from 100 ms. In Mike's second timed run the wait in the browser was a third of the 232 ms from finger to console.
+
+### Holding the button down (`serve --hold-faders`; built 2026-12-09, **not yet run on the console**)
+
+The first value for a fader is written as above, but the mouse button stays down. Each further value for that fader is then a single pointer move: no read, no verify. In the timed run a write was read 37 ms + drag 44 ms + verify 45 ms; a held move should be a few ms.
+
+- **The button is released** (where the pointer is, then the pointer is parked):
+  - when no value has come for that fader for 0.4 s;
+  - before any other control is written or the page is changed;
+  - on `Close` (so on Ctrl-C);
+  - if the first press-and-move does not show the fader at the target.
+- If the connection is replaced while held, the grip is forgotten; nothing is sent to the new connection.
+- A held fader's values are not read back until it is let go. Then the band is read as usual.
+- The band marks a fader held by the mouse as touched. A touched mark within a second of this program's own release is not taken for the operator.
+- **Off by default** until these are checked on the console: that a cap held by the mouse is still found on screen (if not, the band's small fader is used), that moves with the button down follow as single drags do, how long the touched mark lasts after release, and what the console does if the connection drops with the button down. If the server is killed outright (not Ctrl-C) the button is not released by us.
+- While held, the operator cannot move that fader on the console's screen, and a physical move of it fights the mouse.
 
 ### Not built
 

@@ -34,6 +34,13 @@ type Live struct {
 	log    *screen.ActionLog
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
+	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
+	// button is held on, or nil; released is when each fader was last
+	// let go. Owner goroutine only, as is gripTimer.
+	holdFaders bool
+	grip       *grip
+	gripTimer  *time.Timer
+	released   map[string]time.Time
 	// typeFaders: see Options.TypeFaders.
 	typeFaders bool
 	// boxHold is how long the click on the fader box is held.
@@ -77,7 +84,7 @@ const pageWait = 4 * time.Second
 // layout. Options.OnFrame is replaced.
 func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 	l := &Live{meterCast: newMeterCast(), layout: layout, bands: map[string][]slot{}, pages: map[string][]string{}, settle: pageSettle,
-		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, typeFaders: opt.TypeFaders, exact: map[string]float64{}}
+		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, typeFaders: opt.TypeFaders, holdFaders: opt.HoldFaders, released: map[string]time.Time{}, exact: map[string]float64{}}
 	for _, page := range []string{PageInputs, PageOutputs} {
 		band, ok := layout.Bands[page]
 		if !ok {
@@ -161,6 +168,7 @@ func (l *Live) Set(ctx context.Context, id string, value any) error {
 	// The key is pressed directly, not through Turn.ShowPage: this is a
 	// person choosing a page, so the Hub must not put the old one back.
 	return l.Do(ctx, Command{Name: "show " + page + " page", Key: PageControl, Priority: Write, Run: func(t *Turn) error {
+		l.letGo(t)
 		img, err := t.Refresh()
 		if err != nil {
 			return err
@@ -190,6 +198,10 @@ func (l *Live) Set(ctx context.Context, id string, value any) error {
 
 // Close stops the Hub and ends the meter streams.
 func (l *Live) Close() {
+	// Never leave the console with the mouse button down on a fader.
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	l.Do(ctx, Command{Name: "release fader", Priority: Write, Run: func(t *Turn) error { l.letGo(t); return nil }})
+	cancel()
 	l.Hub.Close()
 	l.closeMeters()
 }

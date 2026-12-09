@@ -124,6 +124,11 @@ type Options struct {
 	// panel's box: exact, but about 0.7 s a write. The default drags the
 	// panel's large fader: faster, and good to a pixel of its travel.
 	TypeFaders bool
+	// HoldFaders keeps the mouse button down on a dragged fader between
+	// writes, so each further value is a single pointer move. The
+	// button is released when another control is written, the page is
+	// changed, no value has come for a short while, or on Close.
+	HoldFaders bool
 }
 
 type place struct {

@@ -29,6 +29,7 @@ import (
 func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	envFile, _ := cmd.Flags().GetString("env-file")
 	typeFaders, _ := cmd.Flags().GetBool("type-faders")
+	holdFaders, _ := cmd.Flags().GetBool("hold-faders")
 	cfg, err := config.Load(envFile)
 	if err != nil {
 		return nil, "", err
@@ -57,7 +58,7 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders})
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders})
 	if err != nil {
 		logFile.Close()
 	}
@@ -184,6 +185,7 @@ func serveCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&demo, "demo", false, "run a pretend console; needs no VENUE and no settings")
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value (exact, about 0.7 s) instead of dragging the console's fader")
 	cmd.Flags().Bool("timing", false, "log where the time goes for every change a browser makes, to var/timing.jsonl and here")
+	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on a fader while values keep coming (faster; not yet proven on the console)")
 	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")
 	cmd.Flags().Uint64Var(&seed, "demo-seed", 1, "seed for the demo's meters")

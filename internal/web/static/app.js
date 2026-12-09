@@ -19,7 +19,10 @@ const status = {
 
 let control = null; // the /ws socket, set below
 const levels = new Levels();
-const store = new ControlStore({ send: (m) => !!control && control.send(m) });
+// A held fader sends its newest value every 40 ms. Measured against the
+// console (serve --timing), the old 100 ms was a third of the delay from
+// finger to console; the server keeps only the newest value per control.
+const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: 40 });
 
 // ---- Views ----
 

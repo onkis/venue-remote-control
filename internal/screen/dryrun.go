@@ -25,6 +25,9 @@ type DryRun struct {
 	ignore     int         // clicks still to ignore
 	actions    []Action
 
+	heldMoves bool // see AdvanceOnHeldMove
+	down      bool // the button is held by PointerDown
+
 	polled   bool
 	polledAt int
 }
@@ -101,8 +104,32 @@ func (d *DryRun) note(a Action) error {
 	return nil
 }
 
-func (d *DryRun) PointerDown(p image.Point) error { return d.note(Action{Kind: "down", At: p}) }
-func (d *DryRun) PointerMove(p image.Point) error { return d.note(Action{Kind: "move", At: p}) }
+// AdvanceOnHeldMove makes each pointer move made with the button held
+// move to the next screenshot, as a fader that follows the pointer
+// does. A release then no longer advances.
+func (d *DryRun) AdvanceOnHeldMove() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.heldMoves = true
+}
+
+func (d *DryRun) PointerDown(p image.Point) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.down = true
+	d.actions = append(d.actions, Action{Kind: "down", At: p})
+	return nil
+}
+
+func (d *DryRun) PointerMove(p image.Point) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.actions = append(d.actions, Action{Kind: "move", At: p})
+	if d.heldMoves && d.down {
+		d.advance()
+	}
+	return nil
+}
 
 // PointerUp ends a hand-built gesture, so it moves to the next
 // screenshot as a click does.
@@ -110,7 +137,10 @@ func (d *DryRun) PointerUp(p image.Point) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.actions = append(d.actions, Action{Kind: "up", At: p})
-	d.advance()
+	d.down = false
+	if !d.heldMoves {
+		d.advance()
+	}
 	return nil
 }
 

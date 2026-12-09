@@ -555,3 +555,121 @@ func TestTraceTimesTheStagesOfAWrite(t *testing.T) {
 		t.Errorf("refused set has times %v %v %v", q, r, s)
 	}
 }
+
+// holder is dragger with the button held between writes. The recorded
+// screen moves on with each held move, as a fader following the pointer.
+func holder(t *testing.T, idle time.Duration, frames ...string) (*Live, *screen.DryRun) {
+	l, d, _ := writer(t, frames...)
+	d.AdvanceOnHeldMove()
+	if err := l.Do(bg, Command{Name: "hold mode", Priority: Write, Run: func(*Turn) error {
+		l.typeFaders, l.holdFaders, l.times.gripIdle = false, true, idle
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	return l, d
+}
+
+func kinds(d *screen.DryRun) string {
+	var out []string
+	for _, a := range d.Actions() {
+		out = append(out, a.Kind)
+	}
+	return strings.Join(out, " ")
+}
+
+func TestHeldFaderTakesOneMovePerValue(t *testing.T) {
+	l, d := holder(t, time.Hour, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	a := d.Actions()
+	if kinds(d) != "down move" || a[0].At != image.Pt(76, 252) || a[1].At != image.Pt(76, 263) {
+		t.Fatalf("actions = %+v, want press on the cap and one move, button left down", a)
+	}
+	// Further values: one move each, nothing else.
+	ctx, tr := WithTrace(bg)
+	if err := l.Set(ctx, "in.28.fader", -10.0); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Set(bg, "in.28.fader", 0.0); err != nil {
+		t.Fatal(err)
+	}
+	a = d.Actions()
+	if kinds(d) != "down move move move" || a[2].At != image.Pt(76, 272+17) || a[3].At != image.Pt(76, 220+17) {
+		t.Fatalf("actions = %+v", a)
+	}
+	if _, _, steps := tr.Times(); len(steps) != 1 || steps[0].Name != "move" {
+		t.Errorf("steps = %+v, want one move", steps)
+	}
+	if c := l.State().Controls["in.28.fader"]; c.Value != 0.0 || !c.Approx {
+		t.Errorf("state = %+v", c)
+	}
+	// Close lets go, where the pointer is.
+	l.Close()
+	a = d.Actions()
+	if len(a) < 5 || a[4].Kind != "up" || a[4].At != image.Pt(76, 237) {
+		t.Errorf("after Close actions = %+v, want the button released at (76,237)", a)
+	}
+}
+
+func TestHeldFaderIsLetGoWhenIdle(t *testing.T) {
+	l, d := holder(t, 40*time.Millisecond, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the release", func() bool { return strings.HasPrefix(kinds(d), "down move up") })
+	if a := d.Actions(); a[2].At != image.Pt(76, 263) {
+		t.Errorf("released at %v, want where the pointer was", a[2].At)
+	}
+	// The pointer is then parked off the band and the panel.
+	eventually(t, "the park", func() bool { return kinds(d) == "down move up move" })
+}
+
+func TestHeldFaderIsLetGoBeforeAnythingElseUsesThePointer(t *testing.T) {
+	l, d := holder(t, time.Hour, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png", "inputs-ch28-muted.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	// The recording's last frame has the mute lit, so one click does it.
+	_ = l.Set(bg, "in.28.mute", true)
+	k := kinds(d)
+	if !strings.HasPrefix(k, "down move up move click") {
+		t.Errorf("actions = %s, want the fader released (and the pointer parked) before the click", k)
+	}
+
+	// A page change lets go first too.
+	l2, d2 := holder(t, time.Hour, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png")
+	if err := l2.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	_ = l2.Set(bg, PageControl, PageOutputs)
+	if k := kinds(d2); !strings.HasPrefix(k, "down move up move key") {
+		t.Errorf("actions = %s, want the release before the page key", k)
+	}
+}
+
+func TestGrabThatDoesNotMoveTheFaderReleasesTheButton(t *testing.T) {
+	l, d, _ := writer(t, "inputs-ch28-clear.png")
+	if err := l.Do(bg, Command{Name: "hold mode", Priority: Write, Run: func(*Turn) error {
+		l.typeFaders, l.holdFaders = false, true
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Set(bg, "in.28.fader", -5.0); err == nil {
+		t.Fatal("want an error")
+	}
+	downs, ups := 0, 0
+	for _, a := range d.Actions() {
+		switch a.Kind {
+		case "down":
+			downs++
+		case "up":
+			ups++
+		}
+	}
+	if downs != 3 || ups != 3 {
+		t.Errorf("%d presses, %d releases; every failed grab must release", downs, ups)
+	}
+}
