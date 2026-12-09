@@ -1,0 +1,461 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+
+	"github.com/mikeball/venue-remote-control/internal/mixer"
+)
+
+var bg = context.Background()
+
+// msg is any server message, loosely decoded.
+type msg struct {
+	Type       string                   `json:"type"`
+	Protocol   int                      `json:"protocol"`
+	Version    string                   `json:"version"`
+	Demo       bool                     `json:"demo"`
+	Seq        int64                    `json:"seq"`
+	ID         string                   `json:"id"`
+	Value      any                      `json:"value"`
+	Superseded bool                     `json:"superseded"`
+	Message    string                   `json:"message"`
+	Status     statusBody               `json:"status"`
+	Controls   map[string]mixer.Control `json:"controls"`
+	Changes    []mixer.Control          `json:"changes"`
+}
+
+type wsClient struct {
+	t    *testing.T
+	conn *websocket.Conn
+}
+
+func serve(t *testing.T, m mixer.Mixer, opt Options) (*Server, *httptest.Server) {
+	t.Helper()
+	s := New(m, opt)
+	hs := httptest.NewServer(s.Handler())
+	t.Cleanup(func() { s.Close(); hs.Close() })
+	return s, hs
+}
+
+func dial(t *testing.T, hs *httptest.Server) *wsClient {
+	t.Helper()
+	conn, _, err := websocket.Dial(bg, "ws"+strings.TrimPrefix(hs.URL, "http")+"/ws", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn.SetReadLimit(1 << 20)
+	t.Cleanup(func() { conn.CloseNow() })
+	return &wsClient{t, conn}
+}
+
+// next reads one message, or fails after a second.
+func (c *wsClient) next() msg {
+	c.t.Helper()
+	m, err := c.read(time.Second)
+	if err != nil {
+		c.t.Fatalf("no message: %v", err)
+	}
+	return m
+}
+
+func (c *wsClient) read(wait time.Duration) (msg, error) {
+	ctx, cancel := context.WithTimeout(bg, wait)
+	defer cancel()
+	_, data, err := c.conn.Read(ctx)
+	if err != nil {
+		return msg{}, err
+	}
+	var m msg
+	if err := json.Unmarshal(data, &m); err != nil {
+		c.t.Fatalf("bad JSON from server: %s", data)
+	}
+	return m, nil
+}
+
+// until reads messages until one satisfies ok.
+func (c *wsClient) until(what string, ok func(msg) bool) msg {
+	c.t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		m, err := c.read(time.Until(deadline))
+		if err != nil {
+			break
+		}
+		if ok(m) {
+			return m
+		}
+	}
+	c.t.Fatalf("never received %s", what)
+	return msg{}
+}
+
+func (c *wsClient) send(v any) {
+	c.t.Helper()
+	b, _ := json.Marshal(v)
+	if err := c.conn.Write(bg, websocket.MessageText, b); err != nil {
+		c.t.Fatal(err)
+	}
+}
+
+func (c *wsClient) set(seq int, id string, value any) {
+	c.t.Helper()
+	c.send(map[string]any{"type": "set", "seq": seq, "id": id, "value": value})
+}
+
+// greet reads hello and state.
+func (c *wsClient) greet() msg {
+	c.t.Helper()
+	if m := c.next(); m.Type != "hello" {
+		c.t.Fatalf("first message is %q, want hello", m.Type)
+	}
+	m := c.next()
+	if m.Type != "state" {
+		c.t.Fatalf("second message is %q, want state", m.Type)
+	}
+	return m
+}
+
+func demo(t *testing.T, latency time.Duration) *mixer.Demo {
+	t.Helper()
+	d := mixer.NewDemo(mixer.DemoOptions{Latency: latency})
+	t.Cleanup(d.Close)
+	return d
+}
+
+func eventually(t *testing.T, what string, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(5 * time.Millisecond) {
+		if ok() {
+			return
+		}
+	}
+	t.Fatalf("timed out waiting for %s", what)
+}
+
+// fakeMixer is a Mixer the test drives by hand.
+type fakeMixer struct {
+	mu     sync.Mutex
+	state  mixer.State
+	subs   map[chan mixer.Event]bool
+	setErr error
+	sets   []mixer.Control
+}
+
+func newFake() *fakeMixer {
+	return &fakeMixer{
+		subs: map[chan mixer.Event]bool{},
+		state: mixer.State{
+			Status:   mixer.Status{Connected: true, Connects: 1, Page: mixer.PageInputs},
+			Controls: map[string]mixer.Control{"in.6.fader": {ID: "in.6.fader", Value: -8.1, From: mixer.FromConsole}},
+		},
+	}
+}
+
+func (f *fakeMixer) State() mixer.State {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	st := mixer.State{Status: f.state.Status, Controls: map[string]mixer.Control{}}
+	for k, v := range f.state.Controls {
+		st.Controls[k] = v
+	}
+	return st
+}
+
+func (f *fakeMixer) Subscribe() (<-chan mixer.Event, func()) {
+	ch := make(chan mixer.Event, 64)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.subs[ch] = true
+	return ch, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		delete(f.subs, ch)
+	}
+}
+
+func (f *fakeMixer) emit(ev mixer.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ev.Status != nil {
+		f.state.Status = *ev.Status
+	}
+	for _, c := range ev.Changes {
+		f.state.Controls[c.ID] = c
+	}
+	for ch := range f.subs {
+		ch <- ev
+	}
+}
+
+func (f *fakeMixer) Set(_ context.Context, id string, value any) error {
+	f.mu.Lock()
+	err := f.setErr
+	f.sets = append(f.sets, mixer.Control{ID: id, Value: value})
+	f.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	f.emit(mixer.Event{Changes: []mixer.Control{{ID: id, Value: value, From: mixer.FromClient}}})
+	return nil
+}
+
+func (f *fakeMixer) MeterStrips() []string                              { return nil }
+func (f *fakeMixer) SubscribeMeters() (<-chan mixer.MeterFrame, func()) { return nil, func() {} }
+func (f *fakeMixer) Close()                                             {}
+
+func TestStaticIndexIsServed(t *testing.T) {
+	_, hs := serve(t, demo(t, -1), Options{})
+	res, err := http.Get(hs.URL + "/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(res.Body)
+	if res.StatusCode != 200 || !strings.Contains(string(b), "<title>VENUE mixer</title>") {
+		t.Errorf("GET / = %d, %d bytes", res.StatusCode, len(b))
+	}
+	if ct := res.Header.Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("content type %q", ct)
+	}
+	if res, _ := http.Get(hs.URL + "/nothing.js"); res.StatusCode != 404 {
+		t.Errorf("a missing file gave %d", res.StatusCode)
+	}
+}
+
+func TestHelloThenState(t *testing.T) {
+	_, hs := serve(t, demo(t, -1), Options{Demo: true, Version: "3.1.1.286"})
+	c := dial(t, hs)
+	hello := c.next()
+	if hello.Type != "hello" || hello.Protocol != Protocol || !hello.Demo || hello.Version != "3.1.1.286" {
+		t.Errorf("hello = %+v", hello)
+	}
+	st := c.next()
+	if st.Type != "state" || len(st.Controls) != 361 || !st.Status.Connected || st.Status.Stale {
+		t.Errorf("state: type %q, %d controls, status %+v", st.Type, len(st.Controls), st.Status)
+	}
+	if got := st.Controls["in.28.name"].Value; got != "Ipod" {
+		t.Errorf("in.28.name = %v", got)
+	}
+}
+
+func TestSetReachesTheMixerAndIsAcked(t *testing.T) {
+	d := demo(t, 20*time.Millisecond)
+	_, hs := serve(t, d, Options{})
+	c := dial(t, hs)
+	c.greet()
+	c.set(7, "in.6.fader", -3.14)
+	ack := c.until("the ack", func(m msg) bool { return m.Type == "ack" })
+	if ack.Seq != 7 || ack.ID != "in.6.fader" || ack.Value != -3.1 || ack.Superseded {
+		t.Errorf("ack = %+v, want seq 7 and the stored value -3.1", ack)
+	}
+	if got := d.State().Controls["in.6.fader"].Value; got != -3.1 {
+		t.Errorf("mixer has %v", got)
+	}
+}
+
+func TestBadMessagesGetAnErrorAndTheConnectionStays(t *testing.T) {
+	f := newFake()
+	_, hs := serve(t, f, Options{})
+	c := dial(t, hs)
+	c.greet()
+
+	c.set(1, "in.6.fader", 99.0)
+	if m := c.next(); m.Type != "error" || m.Seq != 1 || !strings.Contains(m.Message, "above") {
+		t.Errorf("fader too high: %+v", m)
+	}
+	c.set(2, "in.6.name", "Kick")
+	if m := c.next(); m.Type != "error" || m.Seq != 2 || !strings.Contains(m.Message, "read-only") {
+		t.Errorf("read-only: %+v", m)
+	}
+	c.send(map[string]any{"type": "reboot", "seq": 3})
+	if m := c.next(); m.Type != "error" || m.Seq != 3 {
+		t.Errorf("unknown type: %+v", m)
+	}
+	if err := c.conn.Write(bg, websocket.MessageText, []byte("{not json")); err != nil {
+		t.Fatal(err)
+	}
+	if m := c.next(); m.Type != "error" {
+		t.Errorf("bad JSON: %+v", m)
+	}
+	if len(f.sets) != 0 {
+		t.Errorf("bad requests reached the mixer: %+v", f.sets)
+	}
+
+	f.setErr = errors.New("the screen did not respond to 3 clicks")
+	c.set(4, "in.6.mute", true)
+	if m := c.next(); m.Type != "error" || m.Seq != 4 || m.ID != "in.6.mute" || !strings.Contains(m.Message, "did not respond") {
+		t.Errorf("mixer error: %+v", m)
+	}
+	f.setErr = nil
+	c.set(5, "in.6.mute", true)
+	c.until("an ack after the errors", func(m msg) bool { return m.Type == "ack" && m.Seq == 5 })
+}
+
+func TestOneClientSetsAndAnotherSeesTheChange(t *testing.T) {
+	_, hs := serve(t, demo(t, 10*time.Millisecond), Options{})
+	a, b := dial(t, hs), dial(t, hs)
+	a.greet()
+	b.greet()
+	a.set(1, "in.6.fader", -12.0)
+	m := b.until("the change", func(m msg) bool { return m.Type == "change" })
+	if len(m.Changes) != 1 || m.Changes[0].ID != "in.6.fader" || m.Changes[0].Value != -12.0 || m.Changes[0].From != mixer.FromClient {
+		t.Errorf("change = %+v", m.Changes)
+	}
+}
+
+func TestEchoHoldKeepsOtherValuesFromTheClientThatSet(t *testing.T) {
+	f := newFake()
+	const hold = 150 * time.Millisecond
+	_, hs := serve(t, f, Options{EchoHold: hold})
+	a, b := dial(t, hs), dial(t, hs)
+	a.greet()
+	b.greet()
+
+	a.set(1, "in.6.fader", -5.0)
+	a.until("the ack", func(m msg) bool { return m.Type == "ack" })
+	start := time.Now()
+	// The console reads back a slightly different value, and another
+	// control changes too.
+	f.emit(mixer.Event{Changes: []mixer.Control{
+		{ID: "in.6.fader", Value: -5.6, From: mixer.FromConsole},
+		{ID: "in.7.mute", Value: true, From: mixer.FromConsole},
+	}})
+
+	// The other client gets both at once.
+	got := map[string]any{}
+	for len(got) < 2 {
+		for _, ch := range b.until("changes", func(m msg) bool { return m.Type == "change" }).Changes {
+			got[ch.ID] = ch.Value
+		}
+	}
+	if got["in.6.fader"] != -5.6 || got["in.7.mute"] != true {
+		t.Errorf("other client saw %v", got)
+	}
+
+	// The setter gets the other control now and its own after the hold.
+	first := a.until("a change", func(m msg) bool { return m.Type == "change" })
+	if len(first.Changes) != 1 || first.Changes[0].ID != "in.7.mute" {
+		t.Fatalf("setter's first change = %+v, want only in.7.mute", first.Changes)
+	}
+	late := a.until("the held change", func(m msg) bool { return m.Type == "change" })
+	if waited := time.Since(start); waited < hold-20*time.Millisecond {
+		t.Errorf("held change arrived after %v, before the %v hold ended", waited, hold)
+	}
+	if len(late.Changes) != 1 || late.Changes[0].ID != "in.6.fader" || late.Changes[0].Value != -5.6 {
+		t.Errorf("held change = %+v, want the console's -5.6", late.Changes)
+	}
+}
+
+func TestSupersededSetIsAckedAsSuperseded(t *testing.T) {
+	_, hs := serve(t, demo(t, 80*time.Millisecond), Options{})
+	c := dial(t, hs)
+	c.greet()
+	c.set(1, "in.9.mute", true) // occupies the console
+	time.Sleep(20 * time.Millisecond)
+	c.set(2, "in.6.fader", -1.0)
+	time.Sleep(20 * time.Millisecond)
+	c.set(3, "in.6.fader", -2.0)
+	acks := map[int64]msg{}
+	for len(acks) < 3 {
+		m := c.until("acks", func(m msg) bool { return m.Type == "ack" || m.Type == "error" })
+		acks[m.Seq] = m
+	}
+	if !acks[2].Superseded || acks[2].Type != "ack" {
+		t.Errorf("older set: %+v, want a superseded ack", acks[2])
+	}
+	if acks[3].Superseded || acks[3].Value != -2.0 || acks[1].Superseded {
+		t.Errorf("acks = %+v", acks)
+	}
+}
+
+func TestStatusChangesAndStateIsResentAfterAReconnect(t *testing.T) {
+	f := newFake()
+	_, hs := serve(t, f, Options{})
+	c := dial(t, hs)
+	c.greet()
+
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: false, Connects: 1, Page: ""}})
+	if m := c.next(); m.Type != "status" || m.Status.Connected || !m.Status.Stale || m.Status.StaleReason != "console not connected" {
+		t.Errorf("status = %+v", m)
+	}
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "outputs"}})
+	if m := c.next(); m.Type != "status" || !m.Status.Stale || !strings.Contains(m.Status.StaleReason, "outputs") {
+		t.Errorf("status = %+v", m)
+	}
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 2, Page: mixer.PageInputs}})
+	if m := c.next(); m.Type != "status" || m.Status.Stale {
+		t.Errorf("status = %+v", m)
+	}
+	if m := c.next(); m.Type != "state" || len(m.Controls) != 1 || m.Status.Connects != 2 {
+		t.Errorf("after a reconnect: %+v, want the full state again", m)
+	}
+}
+
+func TestClientThatStopsReadingIsDroppedAndTheMixerKeepsRunning(t *testing.T) {
+	d := demo(t, -1)
+	s, hs := serve(t, d, Options{WriteTimeout: 100 * time.Millisecond})
+	stuck := dial(t, hs) // never reads
+	_ = stuck
+	eventually(t, "the client to connect", func() bool { return s.Clients() == 1 })
+
+	on := false
+	eventually(t, "the stuck client to be dropped", func() bool {
+		for i := 0; i < 500; i++ {
+			on = !on
+			if err := d.Set(bg, "in.1.mute", on); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return s.Clients() == 0
+	})
+
+	// The mixer still works and a new client is served.
+	c := dial(t, hs)
+	c.greet()
+	c.set(1, "in.2.mute", true)
+	c.until("an ack", func(m msg) bool { return m.Type == "ack" && m.Seq == 1 })
+}
+
+func TestCloseDisconnectsClients(t *testing.T) {
+	s, hs := serve(t, demo(t, -1), Options{})
+	c := dial(t, hs)
+	c.greet()
+	s.Close()
+	_, err := c.read(2 * time.Second)
+	if websocket.CloseStatus(err) != websocket.StatusGoingAway {
+		t.Errorf("read after Close: %v, want a going-away close", err)
+	}
+	eventually(t, "the client count to reach 0", func() bool { return s.Clients() == 0 })
+}
+
+func TestClientDisconnectIsNoticed(t *testing.T) {
+	s, hs := serve(t, demo(t, -1), Options{})
+	c := dial(t, hs)
+	c.greet()
+	c.conn.Close(websocket.StatusNormalClosure, "")
+	eventually(t, "the client count to reach 0", func() bool { return s.Clients() == 0 })
+}
+
+func TestAPageFromAnotherOriginCannotConnect(t *testing.T) {
+	s, hs := serve(t, demo(t, -1), Options{})
+	_, res, err := websocket.Dial(bg, "ws"+strings.TrimPrefix(hs.URL, "http")+"/ws", &websocket.DialOptions{
+		HTTPHeader: http.Header{"Origin": {"https://elsewhere.example"}},
+	})
+	if err == nil || res == nil || res.StatusCode != http.StatusForbidden {
+		t.Errorf("cross-origin dial: err %v, response %v; want 403", err, res)
+	}
+	if s.Clients() != 0 {
+		t.Error("a cross-origin client was counted")
+	}
+}

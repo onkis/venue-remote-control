@@ -1,0 +1,85 @@
+// Package web serves the mixer UI and the WebSocket that carries state
+// to browsers and commands back.
+package web
+
+import (
+	"context"
+	"embed"
+	"io/fs"
+	"net/http"
+	"sync/atomic"
+	"time"
+
+	"github.com/mikeball/venue-remote-control/internal/mixer"
+)
+
+//go:embed static
+var staticFiles embed.FS
+
+// Protocol is the /ws protocol version sent in hello.
+const Protocol = 1
+
+// Options tune a Server. The zero value works.
+type Options struct {
+	// Demo is reported to clients in hello.
+	Demo bool
+	// Version is the console software version, reported in hello.
+	Version string
+	// EchoHold is how long after a client sets a control the server
+	// keeps other values for that control away from that client. Zero
+	// means DefaultEchoHold.
+	EchoHold time.Duration
+	// WriteTimeout is how long one message may take to send before the
+	// client is dropped. Zero means 5 s.
+	WriteTimeout time.Duration
+	// Logf, if set, receives one line per client connect and disconnect.
+	Logf func(format string, args ...any)
+}
+
+// DefaultEchoHold is one second. Spike 20 saw the console take about
+// half a second to settle after a remote fader move fought a held
+// surface fader; the hold is twice that.
+const DefaultEchoHold = time.Second
+
+// Server is the HTTP side of the mixer. It has no login: anyone who can
+// reach it can change the console.
+type Server struct {
+	mixer   mixer.Mixer
+	opt     Options
+	ctx     context.Context
+	cancel  context.CancelFunc
+	clients atomic.Int64
+}
+
+// New returns a Server for m. Close it before closing m.
+func New(m mixer.Mixer, opt Options) *Server {
+	if opt.EchoHold == 0 {
+		opt.EchoHold = DefaultEchoHold
+	}
+	if opt.WriteTimeout == 0 {
+		opt.WriteTimeout = 5 * time.Second
+	}
+	if opt.Logf == nil {
+		opt.Logf = func(string, ...any) {}
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Server{mixer: m, opt: opt, ctx: ctx, cancel: cancel}
+}
+
+// Handler serves the static UI at / and the WebSocket at /ws.
+func (s *Server) Handler() http.Handler {
+	static, err := fs.Sub(staticFiles, "static")
+	if err != nil {
+		panic(err) // the directory is embedded at build time
+	}
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /ws", s.serveWS)
+	mux.Handle("GET /", http.FileServerFS(static))
+	return mux
+}
+
+// Close disconnects every WebSocket client.
+func (s *Server) Close() { s.cancel() }
+
+// Clients returns how many WebSocket clients are connected.
+func (s *Server) Clients() int { return int(s.clients.Load()) }

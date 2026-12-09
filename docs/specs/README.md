@@ -55,7 +55,7 @@ From `testdata/screens/3.1.1.286/inputs.png`:
 - VNC: the in-house RFB client in `internal/vnc`.
 - Template matching and text reading: pure-Go pixel matching (`internal/screen`, `internal/text`). No OpenCV, no OCR.
 - CLI: `cobra`.
-- Web: `net/http` with `embed`. Plain HTML, CSS and ES modules. One WebSocket library, chosen in spec 26.
+- Web: `net/http` with `embed`. Plain HTML, CSS and ES modules. WebSocket library: `github.com/coder/websocket` (spec 26).
 - The FOH Mac connects to the ECx port by wired Ethernet. Tailscale gives remote access.
 
 ## Specs
@@ -74,7 +74,7 @@ Build in order. Each spec is small and stands alone.
 | 23 | [Mixer hub](23-mixer-hub.md) | Walk | done |
 | 24 | [Strip parser](24-strip-parser.md) | Walk | done, checked on the console |
 | 25 | [Demo simulator](25-demo-simulator.md) | Walk | done |
-| 26 | [Web server and protocol](26-web-server.md) | Walk | |
+| 26 | [Web server and protocol](26-web-server.md) | Walk | done (demo only) |
 | 27 | [Meter feed](27-meter-feed.md) | Walk | |
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | |
 | 29 | [MIX view](29-mix-view.md) | Crawl | |
