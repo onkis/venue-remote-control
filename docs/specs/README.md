@@ -28,15 +28,23 @@ From the VENUE Profile Guide (`venue-manual.pdf`, kept local and not committed):
 From this repo's own measurements (`docs/spikes/00-vnc-report.md`, specs 01 and 02):
 
 - The console runs UltraVNC at 1024x768. It answers non-incremental requests from a stale cache, so the client reads the full screen once on connect and uses incremental requests after that.
-- The client (`internal/vnc`) speaks Raw encoding only. A full frame took 2.5–4.5 s over Wi-Fi. Wired has not been measured.
-- A click shows on screen in a median of 96 ms, but the driver holds each of four pointer states for 150 ms (about 600 ms per click) because the VENUE UI ignores fast clicks. A faster click has not been proven to fail.
+- The client (`internal/vnc`) speaks Raw encoding only. The first full frame of a connection takes 2–4.5 s over Wi-Fi.
+
+From the mixer spike (`docs/spikes/20-mixer-report.md`, 2026-12-09, over Wi-Fi):
+
+- Incremental updates arrive about **20 times per second**, for the band or the full screen alike.
+- A channel select takes about 0.25 s, and clicks register with a 20 ms hold (50/50). The 150 ms hold from spike 00 is not needed for band and panel controls.
+- A fader can be set exactly by typing into the selected channel's fader box (about 0.3 s), or dragged pixel for pixel on the mini fader or the large panel fader.
+- **Text the console cannot parse sets the fader to 0 dB.** `-150` gives -INF.
+- In the band, the middle cell is solo (yellow) and the bottom cell is mute (red).
+- On the Outputs page the band shows outputs (aux, PQ, matrix, group, VCA, LMR) instead of inputs. On the Snapshots page the input band stays visible.
 - The console sometimes ignores a remote click while someone is touching the surface.
 - The remote pointer and the selected channel are shared with the FOH screen.
 
 From `testdata/screens/3.1.1.286/inputs.png`:
 
 - The Inputs page shows a bottom band with channels 1–48 and FX 1–8 at once: a meter, a mute cell, and a mini fader per strip.
-- Each strip is about 12 px wide, the meter about 60–85 px tall, and the fader travel about 70 px. Reading or dragging a mini fader is coarse (about 1 dB per pixel at best).
+- Each strip is about 12 px wide, the meter about 60–85 px tall, and the fader travel about 61 px. Reading or dragging a mini fader is coarse (about 0.75 dB per pixel at best). The selected channel's large fader gives about 0.23 dB per pixel.
 - Channel names, pan, gain, EQ, dynamics and exact fader values are shown only for the **selected** channel.
 
 ## Stack
@@ -58,7 +66,7 @@ Build in order. Each spec is small and stands alone.
 | 01 | [VNC driver core](01-vnc-driver.md) | Walk | done |
 | 01b | [Text reader](01b-text-reader.md) | Walk | done |
 | 02 | [Show file load](02-show-load.md) | Walk | done |
-| 20 | [Mixer spike (gate)](20-mixer-spike.md) | Walk | |
+| 20 | [Mixer spike (gate)](20-mixer-spike.md) | Walk | passed ([report](../spikes/20-mixer-report.md)); operator-collision test still open |
 | 21 | [VNC transport](21-vnc-transport.md) | Walk | |
 | 22 | [Pointer and key primitives](22-pointer-keys.md) | Walk | |
 | 23 | [Mixer hub](23-mixer-hub.md) | Walk | |

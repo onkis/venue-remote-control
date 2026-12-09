@@ -112,8 +112,8 @@ From `testdata/screens/3.1.1.286/inputs.png` and `internal/vnc/client.go`.
 The bottom band (`y ≈ 485..715`) shows channels 1–48 (bank 41–48 empty in the reference show) and FX 1–8 at once:
 
 - A meter per strip, about 60–85 px tall.
-- A mute cell per strip. Solo lights are to be located in spec 20 (none is lit in the reference frame).
-- A mini fader per strip with about 70 px of travel, so about 1 dB per pixel at best and much coarser low on the taper.
+- A solo cell (yellow) and a mute cell (red) per strip.
+- A mini fader per strip with about 61 px of travel, so about 0.75 dB per pixel at best and much coarser low on the taper.
 - The selected channel's blue highlight.
 
 The status bar (`y ≈ 725..765`) shows the snapshot name and `SHOW` / `CONFIG` mode on every page.
@@ -130,21 +130,18 @@ The hub restores the previous selection when idle and never changes page in the 
 
 ### Known costs (measured in this repo)
 
-- Raw encoding only; a full frame took 2.5–4.5 s over Wi-Fi. Wired and sub-rectangle rates are unmeasured.
-- A click takes about 600 ms in the current driver (four pointer states held 150 ms each). The screen responds in a median of 96 ms once the click lands.
-- At that click time a 40-channel sweep takes at least 24 s.
+From spike 20 (`docs/spikes/20-mixer-report.md`), over Wi-Fi:
 
-### Targets, to be confirmed or replaced by spec 20
-
-- Meter updates of 10–20 per second on wired Ethernet (gate: at least 5).
-- A channel select near 100 ms.
-- Fader set accurate to 0.5 dB or better.
+- Meter updates arrive about 20 times per second on Raw encoding.
+- A channel select takes about 0.25 s; a 40-channel sweep about 10 s of selects.
+- A typed fader value lands exactly, about 0.3 s after the click. Dragging follows the pointer pixel for pixel.
+- A new connection's first frame takes 2–4.5 s, paid once.
 
 ### Control strategy
 
 - **Meters, mutes, solos, rough fader positions:** a background loop polls the bottom band and publishes changes (specs 24, 27).
 - **Mutes and solos:** read the light first, click only if it differs, read again (spec 30).
-- **Faders:** drag the mini fader or select and type the value, whichever spec 20 shows is accurate (spec 30).
+- **Faders:** select and type for an exact value; drag the selected channel's large fader for continuous moves (spec 30).
 - **Names and per-channel values:** sweeps that select each channel in turn, run at low priority, cached per show (specs 31, 32, 34).
 - **Meter feed:** `/ws/meters` and `/api/meters` (JSON or `?stream=sse`) (spec 27).
 

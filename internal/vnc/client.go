@@ -48,12 +48,20 @@ type Client struct {
 
 	// ClickHold is how long each pointer state is held during Click.
 	ClickHold time.Duration
+
+	// PixelBytes counts the pixel data bytes received so far.
+	PixelBytes int64
 }
 
 // Dial connects to addr, authenticates with password, and reads the
 // whole screen.
 func Dial(ctx context.Context, addr, password string) (*Client, error) {
-	var d net.Dialer
+	return DialWith(ctx, &net.Dialer{}, addr, password)
+}
+
+// DialWith is Dial with a caller-supplied dialer, for example one bound
+// to a network interface.
+func DialWith(ctx context.Context, d *net.Dialer, addr, password string) (*Client, error) {
 	conn, err := d.DialContext(ctx, "tcp", addr)
 	if err != nil {
 		return nil, err
@@ -115,6 +123,35 @@ func (c *Client) WaitChange(r image.Rectangle, prev *image.RGBA, timeout time.Du
 			return nil, err
 		}
 	}
+}
+
+// Poll sends one incremental request for region r and applies the update
+// if one starts within wait. It reports whether an update arrived.
+func (c *Client) Poll(r image.Rectangle, wait time.Duration) (bool, error) {
+	if err := c.request(r, true); err != nil {
+		return false, err
+	}
+	if err := c.readUpdate(wait); err != nil {
+		if isTimeout(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+// Mirror returns a copy of region r of the mirror without asking the
+// server for anything.
+func (c *Client) Mirror(r image.Rectangle) *image.RGBA { return c.crop(r) }
+
+// Pointer sends one pointer event: position p with button mask (bit 0 is
+// the left button).
+func (c *Client) Pointer(p image.Point, mask byte) error {
+	msg := []byte{5, mask, 0, 0, 0, 0}
+	binary.BigEndian.PutUint16(msg[2:], uint16(p.X))
+	binary.BigEndian.PutUint16(msg[4:], uint16(p.Y))
+	_, err := c.conn.Write(msg)
+	return err
 }
 
 // Click moves next to p, onto p, then presses and releases the left
@@ -297,6 +334,7 @@ func (c *Client) readRect() error {
 	if rect.Encoding != 0 {
 		return fmt.Errorf("unexpected encoding %d", rect.Encoding)
 	}
+	c.PixelBytes += int64(rect.W) * int64(rect.H) * 4
 	row := make([]byte, int(rect.W)*4)
 	for y := 0; y < int(rect.H); y++ {
 		if _, err := io.ReadFull(c.r, row); err != nil {

@@ -8,7 +8,7 @@ Control the main L-R, aux masters, groups and VCAs. Outputs are normal mixer con
 
 ## Constraint
 
-Outputs live on the console's Outputs page. The input meters and faders in the bottom band of the Inputs page are not visible there (to be confirmed with `outputs.png` from spec 20). Whichever page is showing, the other page's live read-back stops.
+Confirmed in spike 20 (`outputs.png`): on the Outputs page the bottom band shows AUX 1–8, AUX 9–16, PQ 1–8, MATRIX 1–8, GROUP 1–8, VCA 1–8 and LMR, with the same cell layout as the input band, and the input strips are not visible. Whichever page is showing, the other page's live read-back stops. The Snapshots page has a side tab that switches its band between inputs and outputs; whether that can show output meters without leaving the page is worth a check when this spec starts.
 
 ## Behavior
 

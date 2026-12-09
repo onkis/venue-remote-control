@@ -2,6 +2,8 @@
 
 **Phase:** Walk. **Package:** `spike/mixer`. Throwaway code, run on the real console.
 
+**Status (2026-12-09): passed.** Report: `docs/spikes/20-mixer-report.md`. Run over Wi-Fi. Question 7 (operator collisions) and the wired comparison are still open.
+
 ## Goal
 
 Measure what the mixer design assumes. Nothing after this spec is built until the report is written and Mike has read it.
