@@ -29,13 +29,14 @@ var (
 // are several times what spike 20 measured.
 type writeTimes struct {
 	cell     time.Duration // a mute or solo cell to change after a click (measured 50–130 ms)
+	boxRest  time.Duration // the pointer to rest on the fader box before the click
 	boxOpen  time.Duration // the fader box to open after a click
 	fader    time.Duration // the fader to move after Enter (measured about 300 ms from the click)
 	settle   time.Duration // the band to match its page
 	attempts int
 }
 
-var defaultWriteTimes = writeTimes{cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+var defaultWriteTimes = writeTimes{boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
 
 // where finds a strip in a band.
 type where struct {
@@ -275,6 +276,17 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 				return reached, err
 			}
 			continue
+		}
+		// The box ignores a click unless the pointer has rested on it
+		// first. Measured on the console: after 350 ms of rest 21 of 21
+		// clicks opened it; after 250 ms about a third did.
+		if err := t.Session().PointerMove(box); err != nil {
+			return reached, err
+		}
+		select {
+		case <-time.After(l.times.boxRest):
+		case <-t.Context().Done():
+			return reached, t.Context().Err()
 		}
 		if err := t.Screen().ClickAtWith("fader box of "+id, box, l.boxHold); err != nil {
 			return reached, err

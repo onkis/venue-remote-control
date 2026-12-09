@@ -21,14 +21,15 @@ A `set` from the browser changes the real console: fader, mute, solo and pan for
 - **Failure:** after three failed attempts the command returns an error, a screenshot goes in the action log, and the hub keeps running.
 - Each write is one line in the action log with the control id, the requested value and the reached value.
 
-## Status (2026-12-09): built and tested on recorded screens. **Not yet run on the console.** The 50 + 50 run below needs Mike present.
+## Status (2026-12-09): built, tested on recorded screens, and the console run passed on channel 25. Pan and the fader drag are not built.
 
 ## As built
 
 - **Code:** `internal/mixer/write.go`. `Live.Set` now changes mute, solo and fader for inputs and FX returns.
 - **Mute and solo:** as specified. Read; if it matches, no click; otherwise one click at the cell, move the pointer off the band (the console tints the cell under the pointer), and poll up to 0.7 s for the change. Each retry starts with a fresh read. Three clicks at most.
-- **Fader: select and type only.** Select the channel, click the box at (76, 429), wait to see the box open, check the channel is still selected, type, Enter, then poll up to 1.2 s for the band's fader to land within a pixel of the value.
+- **Fader: select and type only.** Select the channel, rest the pointer on the box at (76, 429) for 0.4 s, click it, wait to see the box open, check the channel is still selected, type, Enter, then poll up to 1.2 s for the band's fader to land within a pixel of the value.
   - **Nothing is typed unless the box is seen open** (its border turns white; frames in `testdata`). If the box does not open, the write fails having sent only clicks on the box.
+  - **The box ignores a click unless the pointer has rested on it first** (found in the console run). After 350 ms of rest, 21 of 21 clicks opened it; after 250 ms about a third did; with no rest the first click failed every time and the retry worked. The code rests 400 ms.
   - A box found open, or left open by a failed try, is closed with Escape.
   - Typed text is always a number with one decimal, or `-150` for off.
 - **Exact values:** the band shows a fader only to the pixel. A typed value that the band confirms is kept as typed (no `≈`) for as long as the cap stays within a pixel of it. Asking again for the same value sends nothing.
@@ -41,20 +42,27 @@ A `set` from the browser changes the real console: fader, mute, solo and pan for
 
 ### Not built
 
-- **Dragging the large panel fader** while a finger moves. Every fader change is typed. While dragging in the browser the UI sends every 100 ms and the hub keeps only the newest, so the console follows in steps of one typed write each. How smooth that is depends on the time per write, which the console run will measure. Build the drag only if it is too coarse.
+- **Dragging the large panel fader** while a finger moves. Every fader change is typed. While dragging in the browser the UI sends every 100 ms and the hub keeps only the newest, so the console follows in steps of one typed write each. At about 0.7 s per write a dragged fader reaches the console in steps well under two a second. If that is too coarse in use, build the drag.
 - **Pan.** The pan box's place and what it accepts were not measured in spike 20, and text the console cannot parse resets a control. It needs a short look at the console first. The real console publishes no pan control, so the UI shows none.
 - **Output strips** (aux, group, VCA, main): spec 36.
 
 ### Known gaps
 
-- Selecting a channel to type a fader value changes what the operator sees on the console's panel, and the selection is not put back.
+- Selecting a channel to type a fader value changes what the operator sees on the console's panel. The hub puts the earlier selection back once writes have been quiet, unless the operator selects something else first.
 - If the console shows the Outputs page, a write switches it to Inputs first.
 
 ## Console run
 
 `venue write-test --channel N` does the acceptance run: 50 mute sets (each a real change) and 50 fader sets between -20 and -30 dB on input channel N, prints how many reached the requested state and the p50, p90 and max time, then puts the mute and fader back (the fader to within about 0.7 dB, since its starting value is read from the band).
 
-Results: not yet run.
+Results, 2026-12-09, input channel 25, Mike present:
+
+| | Reached the requested state | p50 | p90 | max |
+|---|---|---|---|---|
+| Mute | 50/50 | 176 ms | 219 ms | 248 ms |
+| Fader | 50/50 | 687 ms | 716 ms | 744 ms |
+
+Every fader write opened the box with its first click (51 clicks for 51 writes). The channel was put back to muted and off. Of the fader's 0.69 s, 0.4 s is the rest on the box.
 
 ## Acceptance
 
