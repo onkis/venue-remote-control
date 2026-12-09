@@ -58,6 +58,13 @@ Mike chose lower latency over exactness. A fader write now drags the selected st
 - Held-fader refusal and operator-wins are unchanged.
 - **Console run, input channel 25, Mike's go-ahead:** fader 50/50, p50 273 ms, p90 296 ms, max 339 ms, one drag per write (51 drags for 51 writes). Mute as before (p50 198 ms). Typing took 687 ms.
 - **Console run, VCA 1 (Outputs page), Mike's go-ahead:** fader 50/50, p50 269 ms, p90 296 ms, max 314 ms, one drag per write; mute 50/50, p50 205 ms. Put back to unmuted at -5 dB. The fader's bottom row on the Outputs page was not exercised (no write to off).
+- **After Mike's first real use (2026-12-09, `serve --timing`):** the log showed three things, now fixed.
+  - Some writes took 2.5 s and failed: the cap had stopped one pixel short of the target row (243 for -4.4 dB, on two different VCAs), and one-pixel drags towards it did nothing, three times over. A landing within one pixel of the target now counts.
+  - A failed write left state out of step with the console, so the next request was dropped as "moved on the console". State now takes the fader's real position when a write fails.
+  - About 45 ms a write went on waiting for screen frames that were not needed (a select of a strip already selected, then another frame). Skipped when the frame just read shows the strip selected.
+  - The drag itself is now press, one move, release with 10 ms between events (was four events 20 ms apart).
+  - Channel 25, 30 sets: p50 176 ms with 20 ms between events, 139 ms with 8 ms; no failures, one drag per write. Before these changes: 273 ms.
+- `serve --timing` logs every browser set: wait in the browser, queue and run time on the server, and the stages of the write.
 - The button is pressed and released for each write. Holding it down across a whole finger drag would be faster still and is not built.
 
 ### Not built

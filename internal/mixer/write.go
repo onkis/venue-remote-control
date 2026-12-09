@@ -38,7 +38,7 @@ type writeTimes struct {
 	attempts int
 }
 
-var defaultWriteTimes = writeTimes{drag: 600 * time.Millisecond, dragHold: 20 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+var defaultWriteTimes = writeTimes{drag: 600 * time.Millisecond, dragHold: 10 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
 
 // where finds a strip in a band.
 type where struct {
@@ -262,7 +262,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 	}
 	reached := ""
 	for attempt := 0; attempt < l.times.attempts; attempt++ {
-		s, _, err := l.read(t, loc)
+		s, img, err := l.read(t, loc)
 		if err != nil {
 			return reached, err
 		}
@@ -280,13 +280,17 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			t.SetApprox(id, shown, FromConsole)
 			return reached, ErrOperatorMoved
 		}
-		if err := t.Select(loc.n); err != nil {
-			return reached, err
-		}
-		l.tr.step("select")
-		img, err := t.Refresh()
-		if err != nil {
-			return reached, err
+		// The screen just read usually shows the strip already selected
+		// (every write after the first of a finger's drag): then there
+		// is nothing to select and no reason to wait for another frame.
+		if !band.IsSelected(img, loc.n) {
+			if err := t.Select(loc.n); err != nil {
+				return reached, err
+			}
+			l.tr.step("select")
+			if img, err = t.Refresh(); err != nil {
+				return reached, err
+			}
 		}
 		if l.layout.Panel.BoxState(img) == strip.BoxOpen {
 			// Someone left the value box open; close it, entering nothing.
@@ -308,6 +312,11 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			}
 			return formatDB(f.DB(row)), nil
 		}
+		// After a drag, one pixel either way is as good as the console
+		// gives: some rows the cap never settles on, and a one-pixel
+		// drag towards them does nothing (seen on the console: three
+		// tries, 2.5 s). A fader already on the row is left alone.
+		near := func(row int) bool { return row >= target-1 && row <= target+1 }
 		if cur == target {
 			return done(cur)
 		}
@@ -316,7 +325,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if off {
 			to += 6 // push past the bottom; the fader stops at its end
 		}
-		if err := t.Screen().Drag("large fader of "+id, image.Pt(x, cur+f.Grab), image.Pt(x, to+f.Grab), 2, l.times.dragHold); err != nil {
+		if err := t.Screen().Drag("large fader of "+id, image.Pt(x, cur+f.Grab), image.Pt(x, to+f.Grab), 1, l.times.dragHold); err != nil {
 			return reached, err
 		}
 		l.park(t, loc)
@@ -327,7 +336,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			if found {
 				now = r
 			}
-			return found && r == target
+			return found && near(r)
 		})
 		if err != nil {
 			return reached, err
@@ -337,6 +346,9 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if ok {
 			return done(now)
 		}
+		// Wherever it stopped is the console's value now.
+		delete(l.exact, id)
+		t.SetApprox(id, faderValue(f.DB(now)), FromClient)
 	}
 	return reached, fmt.Errorf("the fader did not reach %s after %d attempts", formatDB(want), l.times.attempts)
 }

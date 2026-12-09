@@ -542,7 +542,7 @@ func TestTraceTimesTheStagesOfAWrite(t *testing.T) {
 		names = append(names, s.Name)
 		sum += s.MS
 	}
-	if strings.Join(names, " ") != "read select look drag verify" {
+	if strings.Join(names, " ") != "read look drag verify" {
 		t.Errorf("steps = %v", names)
 	}
 	if queue < 0 || run <= 0 || sum > run+1 {
