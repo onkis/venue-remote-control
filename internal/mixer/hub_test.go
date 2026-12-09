@@ -258,9 +258,11 @@ func TestHubDoesNotSwitchBackAPageTheOperatorChose(t *testing.T) {
 	if page, _ := sess.at(); page != "outputs" || sess.clickCount() != 0 {
 		t.Errorf("page %s after %d clicks; want the operator's page left alone", page, sess.clickCount())
 	}
-	stale, why := h.State().Status.Stale()
-	if !stale || !strings.Contains(why, "outputs") {
-		t.Errorf("Stale() = %v, %q; want stale because of the outputs page", stale, why)
+	if stale, why := h.State().Status.Stale(); stale {
+		t.Errorf("Stale() = %v, %q; the outputs page has a strip band too", stale, why)
+	}
+	if stale, why := (Status{Connected: true, Page: "filing"}).Stale(); !stale || !strings.Contains(why, "filing") {
+		t.Errorf("Stale() = %v, %q; want stale because of the filing page", stale, why)
 	}
 }
 

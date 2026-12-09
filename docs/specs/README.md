@@ -39,6 +39,7 @@ From the mixer spike (`docs/spikes/20-mixer-report.md`, 2026-12-09, over Wi-Fi):
 - In the band, the middle cell is solo (yellow) and the bottom cell is mute (red).
 - Selecting a channel redraws the selected-channel panel, about 2 MB of Raw pixels. Watching only the band, the selection shows in about 0.2 s; watching the whole screen, about 0.5 s (spec 24).
 - The reference show uses 38 input channels; strips 39–48 are not drawn.
+- F1 shows the Inputs page and F2 the Outputs page, in about 0.2 s (checked 2026-12-09). The console draws a new page in pieces, so a band is read only once its page has settled.
 - On the Outputs page the band shows outputs (aux, PQ, matrix, group, VCA, LMR) instead of inputs. On the Snapshots page the input band stays visible.
 - The console sometimes ignores a remote click while someone is touching the surface.
 - The remote pointer and the selected channel are shared with the FOH screen.

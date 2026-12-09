@@ -55,6 +55,8 @@ const kinds = {
   in: { label: "CH", bank: 8 },
   fx: { label: "FX", bank: 8 },
   aux: { label: "AUX", bank: 8 },
+  pq: { label: "PQ", bank: 8 },
+  matrix: { label: "MTX", bank: 8 },
   group: { label: "GRP", bank: 8 },
   vca: { label: "VCA", bank: 8 },
   main: { label: "MAIN", bank: 8 },
@@ -173,6 +175,8 @@ export class MeterBridge {
     this.groups = [];
     this.filter = null; // a group key, or null for every bank
     this.present = () => true;
+    this.pages = null; // console page -> Set of strip ids, from the header
+    this.page = ""; // the page the last frame was read from
     this.state = new Map(); // id -> { target, peakIn, shown, hold, clipAt }
     this.stale = false;
     this.plan = null;
@@ -184,9 +188,13 @@ export class MeterBridge {
     document.fonts?.ready.then(() => this.relayout());
   }
 
-  // setStrips takes the strip ids from the feed's header.
-  setStrips(ids) {
+  // setStrips takes the strip ids from the feed's header, and its map
+  // of which strips each console page shows (absent in the demo, whose
+  // frames carry every strip).
+  setStrips(ids, pages) {
     this.ids = ids;
+    this.pages = pages ? Object.fromEntries(Object.entries(pages).map(([p, list]) => [p, new Set(list)])) : null;
+    this.page = "";
     for (const id of ids) {
       if (!this.state.has(id)) this.state.set(id, { target: 0, peakIn: 0, shown: 0, hold: undefined, clipAt: -Infinity });
     }
@@ -212,7 +220,9 @@ export class MeterBridge {
 
   regroup() {
     const before = JSON.stringify(this.groups);
-    this.groups = groupStrips(this.ids.filter((id) => this.present(id)));
+    // On a real console only the strips of the page on screen are live.
+    const live = this.pages?.[this.page];
+    this.groups = groupStrips(this.ids.filter((id) => this.present(id) && (!live || live.has(id))));
     if (this.filter && !this.groups.some((g) => g.key === this.filter)) this.filter = null;
     if (JSON.stringify(this.groups) !== before) {
       this.relayout();
@@ -223,6 +233,10 @@ export class MeterBridge {
   // frame takes one "frame" message from the feed.
   frame(m) {
     this.stale = false;
+    if ((m.page ?? "") !== this.page) {
+      this.page = m.page ?? "";
+      this.regroup();
+    }
     const now = performance.now();
     for (let i = 0; i < this.ids.length; i++) {
       const s = this.state.get(this.ids[i]);
@@ -343,6 +357,8 @@ function readColors() {
       in: v("--accent-in"),
       fx: v("--accent-fx"),
       aux: v("--accent-aux"),
+      pq: v("--accent-pq"),
+      matrix: v("--accent-matrix"),
       group: v("--accent-group"),
       vca: v("--accent-vca"),
       main: v("--accent-main"),

@@ -213,7 +213,8 @@ func (f *fakeMixer) Set(_ context.Context, id string, value any) error {
 	return nil
 }
 
-func (f *fakeMixer) MeterStrips() []string { return []string{"in.1", "in.2"} }
+func (f *fakeMixer) MeterStrips() []string           { return []string{"in.1", "in.2"} }
+func (f *fakeMixer) MeterPages() map[string][]string { return nil }
 
 func (f *fakeMixer) SubscribeMeters() (<-chan mixer.MeterFrame, func()) {
 	ch := make(chan mixer.MeterFrame, 16)
@@ -476,8 +477,8 @@ func TestStatusChangesAndStateIsResentAfterAReconnect(t *testing.T) {
 	if m := c.next(); m.Type != "status" || m.Status.Connected || !m.Status.Stale || m.Status.StaleReason != "console not connected" {
 		t.Errorf("status = %+v", m)
 	}
-	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "outputs"}})
-	if m := c.next(); m.Type != "status" || !m.Status.Stale || !strings.Contains(m.Status.StaleReason, "outputs") {
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "filing"}})
+	if m := c.next(); m.Type != "status" || !m.Status.Stale || !strings.Contains(m.Status.StaleReason, "filing") {
 		t.Errorf("status = %+v", m)
 	}
 	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 2, Page: mixer.PageInputs}})

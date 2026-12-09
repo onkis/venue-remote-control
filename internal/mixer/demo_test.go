@@ -267,6 +267,20 @@ func TestDemoSetRejectsBadRequests(t *testing.T) {
 	}
 }
 
+func TestDemoPageControlChangesTheStatusAtOnce(t *testing.T) {
+	d := newDemo(t, DemoOptions{Latency: time.Hour})
+	if err := d.Set(bg, PageControl, PageOutputs); err != nil {
+		t.Fatal(err)
+	}
+	st := d.State().Status
+	if stale, _ := st.Stale(); st.Page != PageOutputs || stale {
+		t.Errorf("status = %+v", st)
+	}
+	if err := d.Set(bg, PageControl, "filing"); err == nil {
+		t.Error("the demo accepted a page with no strips")
+	}
+}
+
 func TestCheckValueNormalises(t *testing.T) {
 	for _, tc := range []struct {
 		id   string

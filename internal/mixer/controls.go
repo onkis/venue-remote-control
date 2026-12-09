@@ -23,6 +23,10 @@ type Mixer interface {
 	// MeterStrips lists the strips that have meters, in the order
 	// every MeterFrame uses.
 	MeterStrips() []string
+	// MeterPages says which strips can be read on each console page.
+	// A frame's Page names the entry that is live in it. It is nil for
+	// a mixer whose frames always carry every strip.
+	MeterPages() map[string][]string
 	// SubscribeMeters returns a stream of meter frames. A subscriber
 	// that is slow misses frames; it is never disconnected for it.
 	SubscribeMeters() (<-chan MeterFrame, func())
@@ -32,7 +36,11 @@ type Mixer interface {
 // MeterFrame is one reading of every meter. Levels, Peaks and Clip are
 // indexed like MeterStrips.
 type MeterFrame struct {
-	Seq    uint64    `json:"seq"`
+	Seq uint64 `json:"seq"`
+	// Page is the console page the frame was read from. Only the
+	// strips MeterPages lists for it are live; the rest are 0. Empty
+	// means every strip is live.
+	Page   string    `json:"page,omitempty"`
 	At     int64     `json:"at"`     // Unix milliseconds
 	Levels []float32 `json:"levels"` // bar height, 0 to 1
 	Peaks  []float32 `json:"peaks"`  // peak-hold line, 0 to 1
@@ -58,7 +66,12 @@ const (
 )
 
 // Groups maps each strip group to how many strips it can have.
-var Groups = map[string]int{"in": 48, "fx": 8, "aux": 16, "group": 8, "vca": 8, "main": 0}
+var Groups = map[string]int{"in": 48, "fx": 8, "aux": 16, "pq": 8, "matrix": 8, "group": 8, "vca": 8, "main": 0}
+
+// PageControl is the control for the console page on screen. Its value
+// is PageInputs or PageOutputs. Setting it changes what the operator at
+// the console sees.
+const PageControl = "console.page"
 
 // ID builds a control id. Use num 0 for the main mix.
 func ID(group string, num int, param string) string {
@@ -116,6 +129,12 @@ var ErrReadOnly = errors.New("control is read-only")
 // the form State stores: a float64 or a bool. Fader values below
 // FaderMin become FaderOff.
 func CheckValue(id string, value any) (any, error) {
+	if id == PageControl {
+		if value != PageInputs && value != PageOutputs {
+			return nil, fmt.Errorf("%s: want %q or %q, got %v", id, PageInputs, PageOutputs, value)
+		}
+		return value, nil
+	}
 	_, _, param, err := ParseID(id)
 	if err != nil {
 		return nil, err

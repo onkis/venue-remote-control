@@ -34,6 +34,8 @@
   --accent-in: #73899c;
   --accent-aux: #925db8;
   --accent-fx: #1d93da;
+  --accent-pq: #b36fa8;
+  --accent-matrix: #4fa3a0;
   --accent-group: #c9782e;
   --accent-vca: #7ac06b;
   --accent-main: #954071;
@@ -152,6 +154,26 @@ button { font: inherit; color: inherit; }
 }
 #snapshot { color: var(--led); background: var(--led-bg); padding: 2px 8px; border-radius: 3px; }
 #page { overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
+/* The console-page switch: two joined buttons. */
+.pages { display: flex; }
+.pages button {
+  height: 28px;
+  padding: 0 10px;
+  background: var(--strip-bottom);
+  border: 1px solid var(--outline);
+  color: var(--text-dim);
+  font: 600 14px var(--font-label);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.pages button:first-child { border-radius: 3px 0 0 3px; }
+.pages button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+.pages button[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+.pages button:disabled { opacity: 0.5; cursor: default; }
+#drawer .pages { margin-bottom: 4px; }
+#drawer .pages button { flex: 1; height: 40px; font-size: 15px; }
+#drawer p { margin: 0 0 14px 4px; font-size: 11px; color: var(--text-dim); white-space: normal; }
+
 #badge {
   padding: 2px 8px;
   border: 1px solid currentColor;
@@ -260,7 +282,7 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
     left: 0;
     box-shadow: 6px 0 18px rgba(0, 0, 0, 0.5);
   }
-  #page { display: none; }
+  #page, #bar .pages { display: none; }
   #tabs button { padding: 0 10px; }
 }
 

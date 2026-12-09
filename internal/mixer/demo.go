@@ -149,6 +149,11 @@ func (d *Demo) Set(ctx context.Context, id string, value any) error {
 	if err != nil {
 		return err
 	}
+	if id == PageControl {
+		// The demo has every strip on every page; only the status changes.
+		d.setStatus(func(s *Status) { s.Page = v.(string) })
+		return nil
+	}
 	if _, ok := d.get(id); !ok {
 		return &unknownControl{id}
 	}
@@ -243,6 +248,9 @@ func (d *Demo) Close() {
 }
 
 func (d *Demo) MeterStrips() []string { return append([]string(nil), d.strips...) }
+
+// MeterPages is nil: the demo's frames carry every strip.
+func (d *Demo) MeterPages() map[string][]string { return nil }
 
 func (d *Demo) meterLoop() {
 	defer d.done.Done()

@@ -23,3 +23,7 @@ Confirmed in spike 20 (`outputs.png`): on the Outputs page the bottom band shows
 - Parser tests against `outputs.png` and further frames captured for this spec.
 - Dry-run test: a main fader set from the Inputs page switches, writes, verifies and returns.
 - On the console with Mike, outside a service: move an unused aux master and a VCA.
+
+## Already built (2026-12-09, with spec 27)
+
+Reading is done: on the Outputs page the meter feed carries aux, PQ, matrix, group and main meters, and state holds the faders, mutes and solos of auxes, PQs, matrixes, groups and VCAs. Clients can switch the console between Inputs and Outputs (`console.page`). What is left for this spec is writing to those strips and a view for them.

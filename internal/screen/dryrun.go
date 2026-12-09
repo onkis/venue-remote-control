@@ -15,14 +15,15 @@ import (
 // to the console. Each click, drag or pointer release moves to the next
 // screenshot, staying on the last one. Actions are recorded, never sent.
 type DryRun struct {
-	mu      sync.Mutex
-	screens []*image.RGBA
-	at      int
-	clicks  []image.Point
-	typed   []string
-	holds   map[int]int // screen index -> captures left before it advances
-	ignore  int         // clicks still to ignore
-	actions []Action
+	keyAdvance map[vnc.Key]bool
+	mu         sync.Mutex
+	screens    []*image.RGBA
+	at         int
+	clicks     []image.Point
+	typed      []string
+	holds      map[int]int // screen index -> captures left before it advances
+	ignore     int         // clicks still to ignore
+	actions    []Action
 
 	polled   bool
 	polledAt int
@@ -135,7 +136,21 @@ func (d *DryRun) Key(k vnc.Key) error {
 	defer d.mu.Unlock()
 	d.typed = append(d.typed, fmt.Sprintf("<key %#x>", uint32(k)))
 	d.actions = append(d.actions, Action{Kind: "key", Key: k})
+	if d.keyAdvance[k] {
+		d.advance()
+	}
 	return nil
+}
+
+// AdvanceOnKey makes key k move to the next screenshot, as a key that
+// changes the console page does.
+func (d *DryRun) AdvanceOnKey(k vnc.Key) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.keyAdvance == nil {
+		d.keyAdvance = map[vnc.Key]bool{}
+	}
+	d.keyAdvance[k] = true
 }
 
 func (d *DryRun) KeyDown(k vnc.Key) error { return d.note(Action{Kind: "keydown", Key: k}) }

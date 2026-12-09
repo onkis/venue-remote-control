@@ -38,13 +38,14 @@ type Status struct {
 	Error string `json:"error,omitempty"`
 }
 
-// Stale reports whether the input strips cannot be read right now, and
-// why: the console is unreachable, or another page is showing.
+// Stale reports whether no strips can be read right now, and why: the
+// console is unreachable, or it shows a page with no strip band. The
+// Inputs and Outputs pages both have one.
 func (s Status) Stale() (bool, string) {
 	switch {
 	case !s.Connected:
 		return true, "console not connected"
-	case s.Page != PageInputs:
+	case s.Page != PageInputs && s.Page != PageOutputs:
 		if s.Page == "" {
 			return true, "console page not recognised"
 		}

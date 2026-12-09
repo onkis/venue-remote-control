@@ -17,8 +17,10 @@ import (
 //
 // /ws/meters and /api/meters?stream=sse carry the same three messages:
 //
-//	meters  first: the strip ids, in the order every frame uses
-//	frame   seq, at (Unix ms), levels, peaks (0 to 1) and clip per strip
+//	meters  first: the strip ids, in the order every frame uses, and
+//	        on a real console which strips each console page shows
+//	frame   seq, at (Unix ms), levels, peaks (0 to 1) and clip per strip;
+//	        on a real console also the page it was read from
 //	stale   frames have stopped, with the reason; frames resume by
 //	        themselves when the console is readable again
 //
@@ -27,6 +29,10 @@ import (
 type metersHeader struct {
 	Type   string   `json:"type"`
 	Strips []string `json:"strips"`
+	// Pages says which strips each console page shows. A frame with a
+	// "page" carries live values for that page's strips only. It is
+	// left out when every frame carries every strip.
+	Pages map[string][]string `json:"pages,omitempty"`
 }
 
 type frameMsg struct {
@@ -40,9 +46,10 @@ type staleMsg struct {
 }
 
 type metersSnapshot struct {
-	Strips      []string `json:"strips"`
-	Stale       bool     `json:"stale"`
-	StaleReason string   `json:"stale_reason,omitempty"`
+	Strips      []string            `json:"strips"`
+	Pages       map[string][]string `json:"pages,omitempty"`
+	Stale       bool                `json:"stale"`
+	StaleReason string              `json:"stale_reason,omitempty"`
 	// Frame is the newest frame. It is left out while stale, and before
 	// the first frame.
 	Frame *mixer.MeterFrame `json:"frame,omitempty"`
@@ -73,7 +80,7 @@ func (s *Server) streamMeters(ctx context.Context, send func(kind string, v any)
 	events, cancelEvents := s.mixer.Subscribe()
 	defer cancelEvents()
 
-	if err := send("meters", metersHeader{Type: "meters", Strips: s.mixer.MeterStrips()}); err != nil {
+	if err := send("meters", metersHeader{Type: "meters", Strips: s.mixer.MeterStrips(), Pages: s.mixer.MeterPages()}); err != nil {
 		return err.Error()
 	}
 	reason := "" // the stale reason last sent; "" when not stale
@@ -156,7 +163,7 @@ func (s *Server) serveMetersAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	switch stream := r.URL.Query().Get("stream"); stream {
 	case "":
-		snap := metersSnapshot{Strips: s.mixer.MeterStrips()}
+		snap := metersSnapshot{Strips: s.mixer.MeterStrips(), Pages: s.mixer.MeterPages()}
 		snap.Stale, snap.StaleReason = s.mixer.State().Status.Stale()
 		if !snap.Stale {
 			snap.Frame = s.latest.Load()

@@ -18,18 +18,21 @@ import (
 	"github.com/mikeball/venue-remote-control/assets"
 	"github.com/mikeball/venue-remote-control/internal/mixer"
 	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/mikeball/venue-remote-control/internal/vnc"
 )
 
 // mmsg is any meter-feed message.
 type mmsg struct {
-	Type   string    `json:"type"`
-	Strips []string  `json:"strips"`
-	Seq    uint64    `json:"seq"`
-	At     int64     `json:"at"`
-	Levels []float32 `json:"levels"`
-	Peaks  []float32 `json:"peaks"`
-	Clip   []bool    `json:"clip"`
-	Reason string    `json:"reason"`
+	Type   string              `json:"type"`
+	Strips []string            `json:"strips"`
+	Seq    uint64              `json:"seq"`
+	At     int64               `json:"at"`
+	Levels []float32           `json:"levels"`
+	Peaks  []float32           `json:"peaks"`
+	Clip   []bool              `json:"clip"`
+	Reason string              `json:"reason"`
+	Page   string              `json:"page"`
+	Pages  map[string][]string `json:"pages"`
 }
 
 func fastDemo(t *testing.T) *mixer.Demo {
@@ -207,12 +210,12 @@ func TestMeterStreamSaysStaleAndResumes(t *testing.T) {
 		t.Fatalf("frame = %+v", m)
 	}
 
-	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "outputs"}})
-	if m := mustMeter(t, conn); m.Type != "stale" || m.Reason != "console is on the outputs page" {
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "filing"}})
+	if m := mustMeter(t, conn); m.Type != "stale" || m.Reason != "console is on the filing page" {
 		t.Fatalf("after the page changed: %+v", m)
 	}
 	// The same reason is not repeated; a new one is sent.
-	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "outputs", Error: "x"}})
+	f.emit(mixer.Event{Status: &mixer.Status{Connected: true, Connects: 1, Page: "filing", Error: "x"}})
 	f.emit(mixer.Event{Status: &mixer.Status{Connected: false, Connects: 1}})
 	if m := mustMeter(t, conn); m.Type != "stale" || m.Reason != "console not connected" {
 		t.Fatalf("after the connection dropped: %+v", m)
@@ -278,7 +281,8 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 	}
 	inputs := loadScreen(t, "inputs.png")
 	want := layout.Bands[mixer.PageInputs].Parse(inputs)
-	d := screen.NewDryRun(loadScreen(t, "inputs-ch28-clear.png"), loadScreen(t, "outputs.png"), inputs)
+	d := screen.NewDryRun(loadScreen(t, "inputs-ch28-clear.png"), loadScreen(t, "options.png"), inputs, loadScreen(t, "outputs.png"))
+	d.AdvanceOnKey(vnc.KeyF2)
 	live, err := mixer.NewLive(recorded{d}, layout, mixer.Options{PollWait: 2 * time.Millisecond, RestoreAfter: time.Hour})
 	if err != nil {
 		t.Fatal(err)
@@ -287,8 +291,8 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 	_, hs := serve(t, live, Options{})
 	eventually(t, "the first screen to be read", func() bool { return live.State().Status.Page == mixer.PageInputs })
 	conn := dialMeters(t, hs.URL, "")
-	if m := mustMeter(t, conn); m.Type != "meters" || len(m.Strips) != 56 {
-		t.Fatalf("header = %+v", m)
+	if m := mustMeter(t, conn); m.Type != "meters" || len(m.Strips) != 99 || len(m.Pages["inputs"]) != 56 || len(m.Pages["outputs"]) != 43 {
+		t.Fatalf("header: %d strips, pages %v", len(m.Strips), m.Pages)
 	}
 	show := func(page string) {
 		t.Helper()
@@ -297,11 +301,11 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 		}
 	}
 
-	show("outputs")
+	show("options")
 	for {
 		m := mustMeter(t, conn) // frames from the first screen may come first
 		if m.Type == "stale" {
-			if m.Reason != "console is on the outputs page" {
+			if m.Reason != "console is on the options page" {
 				t.Errorf("reason = %q", m.Reason)
 			}
 			break
@@ -310,10 +314,10 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 	time.Sleep(60 * time.Millisecond) // time for a wrong frame to be sent
 
 	// The next message must be the frame read from the third screen: a
-	// frame sent while Outputs was showing would arrive first and not match.
+	// frame sent while Options was showing would arrive first and not match.
 	show("inputs")
 	m := mustMeter(t, conn)
-	if m.Type != "frame" {
+	if m.Type != "frame" || m.Page != "inputs" {
 		t.Fatalf("after returning: %+v", m)
 	}
 	for i, s := range want {
@@ -330,5 +334,21 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 	c.set(1, "in.6.mute", true)
 	if m := c.until("a reply", func(m msg) bool { return m.Seq == 1 }); m.Type != "error" || !strings.Contains(m.Message, "not built") {
 		t.Errorf("set on the real console: %+v", m)
+	}
+
+	// A client asks for the Outputs page: F2 is pressed and output
+	// meters arrive.
+	c.set(2, "console.page", "outputs")
+	if m := c.until("a reply", func(m msg) bool { return m.Seq == 2 }); m.Type != "ack" || m.Value != "outputs" {
+		t.Fatalf("page change: %+v", m)
+	}
+	for m = mustMeter(t, conn); m.Type != "frame" || m.Page != "outputs"; m = mustMeter(t, conn) {
+	}
+	if a := d.Actions(); a[len(a)-1].Kind != "key" || a[len(a)-1].Key != vnc.KeyF2 {
+		t.Errorf("last action = %+v, want F2", a[len(a)-1])
+	}
+	c.set(3, "console.page", "filing")
+	if m := c.until("a reply", func(m msg) bool { return m.Seq == 3 }); m.Type != "error" {
+		t.Errorf("a page with no strips: %+v", m)
 	}
 }

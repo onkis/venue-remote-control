@@ -39,6 +39,10 @@ const (
 	KeyShift     Key = 0xffe1
 	KeyCtrl      Key = 0xffe3
 	KeyAlt       Key = 0xffe9
+	// Function keys. On VENUE, F1 shows the Inputs page and F2 the
+	// Outputs page.
+	KeyF1 Key = 0xffbe
+	KeyF2 Key = 0xffbf
 )
 
 // Pointer hold times, per pointer state.

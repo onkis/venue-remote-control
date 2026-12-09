@@ -27,6 +27,7 @@ The page frame every view lives in, and the first view: a full-screen meter brid
   - **Badge:** `DEMO` or `LIVE`. The spec asked for the console's `SHOW`/`CONFIG` mode; nothing reads that from the console yet.
   - **Snapshot name:** the element is there and hidden; no data until spec 33.
   - **Light:** green when both sockets are up and the feed is fresh, yellow when stale, red when the server is unreachable.
+- **Console page switch** (added after Mike tried it): `INPUTS` / `OUTPUTS` buttons in the top bar, and in the drawer on a narrow screen. They change the page on the console's own screen, and the bridge then shows that page's meters. On the real console the bridge shows one page's banks at a time; the demo shows all.
 - **Drawer:** `ALL` and one button per bank. A bank button shows that bank alone with wide meters; it does not scroll, because the bridge normally shows every bank at once. The drawer pushes the view on a wide screen and lies over it under 700 px.
 - **Banner:** "Connecting to the server…" or "Lost the server. Reconnecting…" (red), or "Meters paused: *reason*" (yellow). Sockets retry after 0.5 s, doubling to 5 s, and at once when the page becomes visible again.
 - **Meter bridge:** one canvas. Strips are grouped in banks of eight from the feed's header, with a bank label in the bank's accent colour, a clip light (latched 2 s), the meter, and the strip number.

@@ -66,6 +66,9 @@ const lookWait = 20 * time.Millisecond
 // PageInputs is the page whose bottom band shows the input strips.
 const PageInputs = "inputs"
 
+// PageOutputs is the page whose bottom band shows the output strips.
+const PageOutputs = "outputs"
+
 // Priority orders the queue. Lower values run first.
 type Priority int
 
@@ -485,6 +488,11 @@ func (t *Turn) Refresh() (*image.RGBA, error) {
 	}
 	return t.h.frame, nil
 }
+
+// Revisit asks the Hub to hand the current screen to OnFrame again at
+// the next poll even if nothing changes, for an OnFrame that chose not
+// to read it yet.
+func (t *Turn) Revisit() { t.h.unseen = true }
 
 // RefreshRect asks the console for changes to region r only, and
 // returns the whole screen as last known. Outside r the image may be

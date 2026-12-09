@@ -28,7 +28,9 @@ import (
 //
 // Client to server:
 //
-//	set     change one control: id, value, and a seq the client chooses
+//	set     change one control: id, value, and a seq the client chooses.
+//	        The id "console.page" with "inputs" or "outputs" changes
+//	        the page on the console's own screen.
 
 type helloMsg struct {
 	Type     string `json:"type"`

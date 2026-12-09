@@ -104,6 +104,9 @@ export const tests = [
     eq(new Set(g.map((x) => x.key)).size, g.length, "keys are unique");
     eq(groupStrips(["in.1", "what.3", "fx.1"]).length, 2, "unknown kinds are left out");
     eq(groupStrips([]), [], "nothing in, nothing out");
+    const outs = groupStrips([...range("aux", 1, 16), ...range("pq", 1, 8), ...range("matrix", 1, 8), ...range("group", 1, 8), "main.l", "main.c", "main.r"]);
+    eq(outs.map((x) => x.label), ["AUX 1–8", "AUX 9–16", "PQ", "MTX", "GRP", "MAIN"], "the real console's Outputs page");
+    eq(outs[5].strips.map((s) => s.label), ["L", "C", "R"], "main left, centre, right");
   }],
   ["layout fits a wide screen in one row", () => {
     const g = groupStrips(demoStrips);

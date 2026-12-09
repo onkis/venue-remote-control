@@ -85,6 +85,10 @@ func rate(c *vnc.Client, name string, r image.Rectangle, d time.Duration) {
 
 func main() {
 	flag.Parse()
+	if flag.Arg(0) == "fkeys" {
+		fkeys()
+		return
+	}
 	if flag.Arg(0) == "hub" {
 		hubCheck()
 		return
