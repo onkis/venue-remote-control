@@ -57,7 +57,7 @@ Mike chose lower latency over exactness. A fader write now drags the selected st
 - A request for a value on the pixel the fader is already on sends nothing.
 - Held-fader refusal and operator-wins are unchanged.
 - **Console run, input channel 25, Mike's go-ahead:** fader 50/50, p50 273 ms, p90 296 ms, max 339 ms, one drag per write (51 drags for 51 writes). Mute as before (p50 198 ms). Typing took 687 ms.
-- **Not run on the console:** dragging on the Outputs page. Its panel shows the same fader in the same place in `outputs.png`; the taper and bottom row are assumed the same.
+- **Console run, VCA 1 (Outputs page), Mike's go-ahead:** fader 50/50, p50 269 ms, p90 296 ms, max 314 ms, one drag per write; mute 50/50, p50 205 ms. Put back to unmuted at -5 dB. The fader's bottom row on the Outputs page was not exercised (no write to off).
 - The button is pressed and released for each write. Holding it down across a whole finger drag would be faster still and is not built.
 
 ### Not built
