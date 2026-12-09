@@ -42,7 +42,8 @@ A `set` from the browser changes the real console: fader, mute, solo and pan for
 
 ### Output strips (added 2026-12-09, after Mike found them dead in the UI)
 
-- Auxes, PQs, matrixes, groups and VCAs are written the same way on the Outputs page: same cells in the band, and the selected strip's panel has the same fader box in the same place (seen in `outputs.png`). **Tested on the recorded Outputs screen only; not yet run on the console.** `venue write-test --strip aux.12` runs the same 50 + 50 test on an output strip.
+- Auxes, PQs, matrixes, groups and VCAs are written the same way on the Outputs page: same cells in the band, and the selected strip's panel has the same fader box in the same place (seen in `outputs.png`). `venue write-test --strip vca.1` runs the same 50 + 50 test on an output strip.
+- **Console run, 2026-12-09, VCA 1, Mike present:** mute 50/50 (p50 203 ms, p90 226 ms, max 258 ms); fader 50/50 (p50 690 ms, p90 724 ms, max 741 ms); one box click per fader write. Put back to unmuted at -5 dB.
 - A write to a strip on the other page switches the console to that page first.
 - **UI:** the `MIX` view now shows only the strips of the page the console is on (inputs and FX, or auxes, groups and VCAs), and switches with the `INPUTS` / `OUTPUTS` buttons. The console reads one page at a time, so the other page's strips would be out of date.
 
