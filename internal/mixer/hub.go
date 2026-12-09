@@ -48,13 +48,14 @@ type Console interface {
 	// "" for a screen it does not recognise.
 	Page(img *image.RGBA) string
 	// Selected returns the selected strip on the page shown in img,
-	// counted from 1, or 0 if none can be seen.
+	// counted from 1. It returns 0 when it cannot tell: no strip is
+	// marked, or the screen is part-way through a change.
 	Selected(img *image.RGBA) int
 	// Select selects strip n on the current page and returns once the
 	// screen shows it.
-	Select(ctx context.Context, sc *screen.Screen, n int) error
+	Select(t *Turn, n int) error
 	// ShowPage switches to page and returns once the screen shows it.
-	ShowPage(ctx context.Context, sc *screen.Screen, page string) error
+	ShowPage(t *Turn, page string) error
 }
 
 // lookWait is how long a look at the screen waits for news. The
@@ -376,7 +377,7 @@ func (h *Hub) tick(mayRestore bool) bool {
 		page := h.console.Page(h.frame)
 		h.setStatus(func(s *Status) { s.Page = page })
 		if h.opt.OnFrame != nil {
-			h.opt.OnFrame(&Turn{h: h, ctx: h.ctx, pri: Background + 1}, h.frame)
+			h.opt.OnFrame(h.ownTurn(), h.frame)
 		}
 	}
 	if mayRestore && h.restore != nil && time.Since(h.active) >= h.opt.RestoreAfter {
@@ -385,40 +386,64 @@ func (h *Hub) tick(mayRestore bool) bool {
 	return true
 }
 
+// ownTurn is a Turn for work the Hub does for itself.
+func (h *Hub) ownTurn() *Turn { return &Turn{h: h, ctx: h.ctx, pri: Background + 1} }
+
 func (h *Hub) bounds() image.Rectangle { return image.Rectangle{Max: h.sess.Size()} }
 
 // look refreshes the mirror and reports where the console is.
 func (h *Hub) look() (place, error) {
-	if _, err := h.sess.Poll(h.bounds(), lookWait); err != nil {
+	if err := h.refresh(h.bounds()); err != nil {
 		return place{}, err
 	}
-	h.frame = h.sess.Mirror(h.bounds())
 	return place{h.console.Page(h.frame), h.console.Selected(h.frame)}, nil
+}
+
+// refresh asks for changes to region r and copies the mirror.
+func (h *Hub) refresh(r image.Rectangle) error {
+	if _, err := h.sess.Poll(r, lookWait); err != nil {
+		return err
+	}
+	h.frame = h.sess.Mirror(h.bounds())
+	return nil
 }
 
 // leaving is called before the Hub moves the page or selection away
 // from cur. It remembers where to come back to, unless the operator has
 // moved since the Hub's last move, in which case their new place wins.
 func (h *Hub) leaving(cur place) {
-	if h.restore != nil && cur != h.lastSet {
+	if h.restore != nil && h.moved(cur) {
 		h.restore = nil
 	}
-	if h.restore == nil {
+	if h.restore == nil && cur.sel != 0 {
 		h.restore = &cur
 	}
+}
+
+// moved reports whether the console is somewhere other than where the
+// Hub last put it, which means the operator moved it. A selection that
+// cannot be read (cur.sel == 0) is not evidence of a move.
+func (h *Hub) moved(cur place) bool {
+	if cur.page != h.lastSet.page {
+		return true
+	}
+	return cur.sel != 0 && cur.sel != h.lastSet.sel
 }
 
 // putBack returns the console to where the operator left it, unless
 // they have moved it since.
 func (h *Hub) putBack() {
+	cur, err := h.look()
+	if err == nil && cur.sel == 0 && cur.page == h.lastSet.page {
+		return // cannot read the selection yet; try on the next poll
+	}
 	want := *h.restore
 	h.restore = nil
-	cur, err := h.look()
-	if err != nil || cur != h.lastSet {
+	if err != nil || h.moved(cur) {
 		return // the operator moved; leave their choice alone
 	}
 	if cur.page != want.page && want.page != "" {
-		if err := h.console.ShowPage(h.ctx, h.sc, want.page); err != nil {
+		if err := h.console.ShowPage(h.ownTurn(), want.page); err != nil {
 			h.setStatus(func(s *Status) { s.Error = "restore page: " + err.Error() })
 			return
 		}
@@ -427,7 +452,7 @@ func (h *Hub) putBack() {
 		}
 	}
 	if want.sel != 0 && cur.sel != want.sel {
-		if err := h.console.Select(h.ctx, h.sc, want.sel); err != nil {
+		if err := h.console.Select(h.ownTurn(), want.sel); err != nil {
 			h.setStatus(func(s *Status) { s.Error = "restore selection: " + err.Error() })
 		}
 	}
@@ -459,6 +484,19 @@ func (t *Turn) Refresh() (*image.RGBA, error) {
 	return t.h.frame, nil
 }
 
+// RefreshRect asks the console for changes to region r only, and
+// returns the whole screen as last known. Outside r the image may be
+// out of date. An empty r means the whole screen.
+func (t *Turn) RefreshRect(r image.Rectangle) (*image.RGBA, error) {
+	if r.Empty() {
+		r = t.h.bounds()
+	}
+	if err := t.h.refresh(r); err != nil {
+		return nil, err
+	}
+	return t.h.frame, nil
+}
+
 // Select selects strip n on the current page. The Hub remembers what
 // was selected before and puts it back once the queue has been quiet,
 // unless the operator selects something else in the meantime.
@@ -469,14 +507,18 @@ func (t *Turn) Select(n int) error {
 		return err
 	}
 	if cur.sel == n {
-		if h.restore != nil && cur != h.lastSet {
+		if h.restore != nil && h.moved(cur) {
 			h.restore = nil // the operator chose this strip themselves
 		}
 		h.lastSet = cur
 		return nil
 	}
+	if cur.sel == 0 && cur.page == h.lastSet.page && h.lastSet.sel == n && h.restore != nil {
+		// The Hub's own selection of n is still settling on screen.
+		return nil
+	}
 	h.leaving(cur)
-	if err := h.console.Select(t.ctx, h.sc, n); err != nil {
+	if err := h.console.Select(t, n); err != nil {
 		return err
 	}
 	h.lastSet = place{cur.page, n}
@@ -494,7 +536,7 @@ func (t *Turn) ShowPage(page string) error {
 		return nil
 	}
 	h.leaving(cur)
-	if err := h.console.ShowPage(t.ctx, h.sc, page); err != nil {
+	if err := h.console.ShowPage(t, page); err != nil {
 		return err
 	}
 	if cur, err = h.look(); err != nil {

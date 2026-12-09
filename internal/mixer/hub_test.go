@@ -182,6 +182,34 @@ func TestOperatorChangeMidBurstBecomesTheNewPlaceToRestore(t *testing.T) {
 	}
 }
 
+func TestUnreadableSelectionNeitherCancelsNorReplacesTheRestore(t *testing.T) {
+	// Just after a selection changes, the screen can show two markers
+	// and the selection cannot be read. A stream of commands for one
+	// channel must not lose the operator's place because of that.
+	sess := newFakeSess(PageInputs, 6)
+	h, _ := newHub(t, sess, Options{})
+
+	if err := h.Do(bg, selectCmd(28)); err != nil {
+		t.Fatal(err)
+	}
+	sess.setBlur(true)
+	clicks := sess.clickCount()
+	for i := 0; i < 3; i++ {
+		if err := h.Do(bg, selectCmd(28)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sess.clickCount() != clicks {
+		t.Errorf("%d extra clicks while the Hub's own selection was settling", sess.clickCount()-clicks)
+	}
+	time.Sleep(3 * quiet)
+	if _, sel := sess.at(); sel != 28 {
+		t.Fatalf("selection moved to %d while it could not be read", sel)
+	}
+	sess.setBlur(false)
+	eventually(t, "the operator's selection to come back", func() bool { _, sel := sess.at(); return sel == 6 })
+}
+
 func TestSelectingTheStripAlreadySelectedClicksNothing(t *testing.T) {
 	sess := newFakeSess(PageInputs, 6)
 	h, _ := newHub(t, sess, Options{})

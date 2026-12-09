@@ -116,6 +116,17 @@ Mike held channel 28's fader on the surface at +0.3 dB. `-10` was typed into its
 - So **the surface wins, but the remote value is applied first**, and that dip is audible.
 - While the fader was held, the mini cap in the band no longer matched the normal cap colour (the white-row test failed). This looks like a touch highlight and may let the hub see that the operator is holding a fader. Not yet confirmed with a frame of a known touched, unmoved fader.
 
+## 9. Correction from spec 24 (same day)
+
+Section 1 says asking for the full screen costs almost nothing extra. That is true for meters only. After a channel select the console redraws the whole selected-channel panel (about 2 MB Raw). Press-to-marker over 12 selects each:
+
+| Polling | p50 | p90 |
+|---------|-----|-----|
+| Band only | 206 ms | 230 ms |
+| Full screen | 460–510 ms | 510–560 ms |
+
+The select timings in section 2 were taken polling the band only.
+
 ## Not answered
 
 - **Operator collisions (question 7), partly answered.** While Mike moved a fader on the surface, 200 of 200 remote channel-select clicks registered (100 at 20 ms hold, 100 at 0 ms), with the same latency as before. This covers select clicks during a surface fader move only. Not covered: surface button presses, and the ignored click recorded in spec 02 (a Filing page click), which did not reproduce here.

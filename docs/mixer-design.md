@@ -25,7 +25,7 @@ Any device on the church network or Tailscale (iPad as a fullscreen PWA, Mac or 
 
 The MIDI, GPI and VENUE Link rows come from the manual and community documentation and have not been tested on this console.
 
-A self-built UI covers all **40 active inputs + FX 1–8 + 16 auxes + 8 VCAs** and needs no app install on client devices.
+A self-built UI covers every input the show uses (38 in the reference show) plus FX 1–8, 16 auxes and 8 VCAs, and needs no app install on client devices.
 
 ---
 
@@ -133,7 +133,7 @@ The hub restores the previous selection when idle and never changes page in the 
 From spike 20 (`docs/spikes/20-mixer-report.md`), over Wi-Fi:
 
 - Meter updates arrive about 20 times per second on Raw encoding.
-- A channel select takes about 0.25 s; a 40-channel sweep about 10 s of selects.
+- A channel select takes about 0.25 s when only the band is watched, about 0.5 s when the whole screen is, because the selected-channel panel (about 2 MB) is redrawn. A sweep that reads the panel for each channel pays the larger cost.
 - A typed fader value lands exactly, about 0.3 s after the click. Dragging follows the pointer pixel for pixel.
 - A new connection's first frame takes 2–4.5 s, paid once.
 

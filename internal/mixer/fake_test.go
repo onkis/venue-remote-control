@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
 	"github.com/mikeball/venue-remote-control/internal/vnc"
 )
 
@@ -26,6 +25,7 @@ type fakeSess struct {
 	dirty   bool
 	clicks  []image.Point
 	pollErr error
+	blur    bool // the selection cannot be read, as during a change
 }
 
 func newFakeSess(page string, sel int) *fakeSess {
@@ -45,7 +45,9 @@ func (f *fakeSess) Mirror(image.Rectangle) *image.RGBA {
 	defer f.mu.Unlock()
 	img := image.NewRGBA(image.Rect(0, 0, 2, 1))
 	img.SetRGBA(0, 0, color.RGBA{R: uint8(f.page), A: 255})
-	img.SetRGBA(1, 0, color.RGBA{R: uint8(f.sel), A: 255})
+	if !f.blur {
+		img.SetRGBA(1, 0, color.RGBA{R: uint8(f.sel), A: 255})
+	}
 	return img
 }
 
@@ -90,6 +92,12 @@ func (f *fakeSess) operator(page string, sel int) {
 	f.sel, f.dirty = sel, true
 }
 
+func (f *fakeSess) setBlur(on bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.blur, f.dirty = on, true
+}
+
 func (f *fakeSess) at() (string, int) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -122,13 +130,13 @@ type fakeConsole struct{}
 
 func (fakeConsole) Page(img *image.RGBA) string  { return pages[img.RGBAAt(0, 0).R] }
 func (fakeConsole) Selected(img *image.RGBA) int { return int(img.RGBAAt(1, 0).R) }
-func (fakeConsole) Select(_ context.Context, sc *screen.Screen, n int) error {
-	return sc.ClickAtWith(fmt.Sprintf("select %d", n), image.Pt(n, 0), 0)
+func (fakeConsole) Select(t *Turn, n int) error {
+	return t.Screen().ClickAtWith(fmt.Sprintf("select %d", n), image.Pt(n, 0), 0)
 }
-func (fakeConsole) ShowPage(_ context.Context, sc *screen.Screen, page string) error {
+func (fakeConsole) ShowPage(t *Turn, page string) error {
 	for i, p := range pages {
 		if p == page {
-			return sc.ClickAtWith("page "+page, image.Pt(i, 1), 0)
+			return t.Screen().ClickAtWith("page "+page, image.Pt(i, 1), 0)
 		}
 	}
 	return errors.New("no such page")

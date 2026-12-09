@@ -6,13 +6,14 @@
 
 One goroutine owns the VNC session for the life of `venue serve`. Everything else (meter polling, browser commands, CLI-style jobs) goes through it, so nothing fights over the pointer. `vnc.Client` is not safe for concurrent use.
 
-## Status (2026-12-09): done, tested against a fake console only
+## Status (2026-12-09): done; ran on the console in spec 24
 
 ## As built
 
 - **Hub:** `mixer.New(source, console, options)` starts the owner goroutine. `Do(ctx, cmd)` queues a `Command` and waits for its result. The command's `Run` gets a `Turn`: its only access to the session.
 - **Source:** the hub gets its session from a `Source`. `LinkSource` adapts a `vnc.Link` (spec 21). The profile check goes in the link's `OnConnect`.
-- **Console:** the hub reads and changes the page and selection through a `Console` interface (`Page`, `Selected`, `Select`, `ShowPage`). Tests use a fake. **The real one comes with spec 24**, which has the band geometry; until then the hub cannot run against the console.
+- **Console:** the hub reads and changes the page and selection through a `Console` interface (`Page`, `Selected`, `Select`, `ShowPage`). Hub tests use a fake. The real one is `mixer.ScreenConsole`, built in spec 24 and checked on the console there.
+- **Unreadable selection:** when the console cannot tell which strip is selected (`Selected` returns 0), the hub treats that as no information: it neither cancels the planned restore nor replaces it, and it retries the restore on a later poll.
 - **Priorities:** `Write`, then `Read`, then `Background`. A long command calls `Turn.Yield()` between steps: waiting commands of a higher priority run, and for a background command one poll runs too, so meters keep moving during a sweep.
 - **Coalescing:** a command with a `Key` replaces a queued command with the same key and takes its place in the queue. The replaced caller gets `ErrSuperseded`.
 - **Shadow state:** `Turn.Set(id, value, origin)` stores a value (number, bool or text) with a timestamp and origin (`console` or `client`). `State()` returns a copy. `Subscribe()` returns a channel of changes; an event is sent only when a value or the status changes.

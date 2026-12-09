@@ -72,5 +72,272 @@
         764
       ]
     }
+  },
+  "layout": {
+    "bands": {
+      "inputs": {
+        "rect": [
+          0,
+          485,
+          1024,
+          715
+        ],
+        "banks": [
+          {
+            "name": "in",
+            "first": 1,
+            "count": 8,
+            "x": 8
+          },
+          {
+            "name": "in",
+            "first": 9,
+            "count": 8,
+            "x": 139
+          },
+          {
+            "name": "in",
+            "first": 17,
+            "count": 8,
+            "x": 270
+          },
+          {
+            "name": "in",
+            "first": 25,
+            "count": 8,
+            "x": 401
+          },
+          {
+            "name": "in",
+            "first": 33,
+            "count": 8,
+            "x": 532
+          },
+          {
+            "name": "in",
+            "first": 41,
+            "count": 8,
+            "x": 663
+          },
+          {
+            "name": "fx",
+            "first": 1,
+            "count": 8,
+            "x": 794
+          }
+        ],
+        "pitch": 15,
+        "meter_top": 513,
+        "meter_bottom": 569,
+        "solo_y": 579,
+        "mute_y": 594,
+        "select_y": 603,
+        "fader_top": 606,
+        "fader_bottom": 696,
+        "click_y": 540,
+        "taper": [
+          {
+            "row": 606,
+            "db": 12
+          },
+          {
+            "row": 612,
+            "db": 6
+          },
+          {
+            "row": 616,
+            "db": 3
+          },
+          {
+            "row": 620,
+            "db": 0
+          },
+          {
+            "row": 624,
+            "db": -2.9
+          },
+          {
+            "row": 627,
+            "db": -5
+          },
+          {
+            "row": 635,
+            "db": -10
+          },
+          {
+            "row": 642,
+            "db": -15
+          },
+          {
+            "row": 649,
+            "db": -20
+          },
+          {
+            "row": 655,
+            "db": -30
+          },
+          {
+            "row": 658,
+            "db": -40
+          },
+          {
+            "row": 661,
+            "db": -60
+          },
+          {
+            "row": 664,
+            "db": -90
+          }
+        ],
+        "inf_row": 667
+      },
+      "outputs": {
+        "rect": [
+          0,
+          485,
+          1024,
+          715
+        ],
+        "banks": [
+          {
+            "name": "aux",
+            "first": 1,
+            "count": 8,
+            "x": 8
+          },
+          {
+            "name": "aux",
+            "first": 9,
+            "count": 8,
+            "x": 139
+          },
+          {
+            "name": "pq",
+            "first": 1,
+            "count": 8,
+            "x": 270
+          },
+          {
+            "name": "matrix",
+            "first": 1,
+            "count": 8,
+            "x": 401
+          },
+          {
+            "name": "group",
+            "first": 1,
+            "count": 8,
+            "x": 532
+          },
+          {
+            "name": "vca",
+            "first": 1,
+            "count": 8,
+            "x": 663
+          },
+          {
+            "name": "lmr",
+            "first": 1,
+            "count": 3,
+            "x": 831
+          }
+        ],
+        "pitch": 15,
+        "meter_top": 513,
+        "meter_bottom": 569,
+        "solo_y": 579,
+        "mute_y": 594,
+        "select_y": 603,
+        "fader_top": 606,
+        "fader_bottom": 696,
+        "click_y": 540,
+        "taper": [
+          {
+            "row": 606,
+            "db": 12
+          },
+          {
+            "row": 612,
+            "db": 6
+          },
+          {
+            "row": 616,
+            "db": 3
+          },
+          {
+            "row": 620,
+            "db": 0
+          },
+          {
+            "row": 624,
+            "db": -2.9
+          },
+          {
+            "row": 627,
+            "db": -5
+          },
+          {
+            "row": 635,
+            "db": -10
+          },
+          {
+            "row": 642,
+            "db": -15
+          },
+          {
+            "row": 649,
+            "db": -20
+          },
+          {
+            "row": 655,
+            "db": -30
+          },
+          {
+            "row": 658,
+            "db": -40
+          },
+          {
+            "row": 661,
+            "db": -60
+          },
+          {
+            "row": 664,
+            "db": -90
+          }
+        ],
+        "inf_row": 667
+      }
+    },
+    "tabs": {
+      "inputs": [
+        62,
+        12
+      ],
+      "outputs": [
+        197,
+        12
+      ],
+      "filing": [
+        326,
+        12
+      ],
+      "snapshots": [
+        474,
+        12
+      ],
+      "patchbay": [
+        650,
+        12
+      ],
+      "plugins": [
+        806,
+        12
+      ],
+      "options": [
+        952,
+        12
+      ]
+    },
+    "tab_click_y": 28
   }
 }

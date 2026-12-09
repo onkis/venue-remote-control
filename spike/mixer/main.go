@@ -85,6 +85,10 @@ func rate(c *vnc.Client, name string, r image.Rectangle, d time.Duration) {
 
 func main() {
 	flag.Parse()
+	if flag.Arg(0) == "hub" {
+		hubCheck()
+		return
+	}
 	if flag.Arg(0) == "zoom" { // zoom file x0 y0 x1 y1 k out
 		var a [5]int
 		for i := range a {
@@ -184,6 +188,8 @@ func main() {
 			}
 			time.Sleep(40 * time.Millisecond)
 		}
+	case "variants":
+		selectVariants(c)
 	case "taper":
 		taper(c, 28, []string{"0", "6", "12", "3", "-3", "-5", "-10", "-15", "-20", "-30", "-40", "-60", "-90", "-inf", "-2.4", "-2.5", "-2.6"}, "-2.9")
 	case "drag":

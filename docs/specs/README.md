@@ -37,6 +37,8 @@ From the mixer spike (`docs/spikes/20-mixer-report.md`, 2026-12-09, over Wi-Fi):
 - A fader can be set exactly by typing into the selected channel's fader box (about 0.3 s), or dragged pixel for pixel on the mini fader or the large panel fader.
 - **Text the console cannot parse sets the fader to 0 dB.** `-150` gives -INF.
 - In the band, the middle cell is solo (yellow) and the bottom cell is mute (red).
+- Selecting a channel redraws the selected-channel panel, about 2 MB of Raw pixels. Watching only the band, the selection shows in about 0.2 s; watching the whole screen, about 0.5 s (spec 24).
+- The reference show uses 38 input channels; strips 39–48 are not drawn.
 - On the Outputs page the band shows outputs (aux, PQ, matrix, group, VCA, LMR) instead of inputs. On the Snapshots page the input band stays visible.
 - The console sometimes ignores a remote click while someone is touching the surface.
 - The remote pointer and the selected channel are shared with the FOH screen.
@@ -69,8 +71,8 @@ Build in order. Each spec is small and stands alone.
 | 20 | [Mixer spike (gate)](20-mixer-spike.md) | Walk | passed ([report](../spikes/20-mixer-report.md)); operator-collision test still open |
 | 21 | [VNC transport](21-vnc-transport.md) | Walk | done |
 | 22 | [Pointer and key primitives](22-pointer-keys.md) | Walk | done |
-| 23 | [Mixer hub](23-mixer-hub.md) | Walk | done (fake console only; real console in spec 24) |
-| 24 | [Strip parser](24-strip-parser.md) | Walk | |
+| 23 | [Mixer hub](23-mixer-hub.md) | Walk | done |
+| 24 | [Strip parser](24-strip-parser.md) | Walk | done, checked on the console |
 | 25 | [Demo simulator](25-demo-simulator.md) | Walk | |
 | 26 | [Web server and protocol](26-web-server.md) | Walk | |
 | 27 | [Meter feed](27-meter-feed.md) | Walk | |

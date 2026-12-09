@@ -244,3 +244,39 @@ func bigCapRowAny(c *vnc.Client) int {
 	}
 	return -1
 }
+
+// selectVariants times press-to-highlight with different poll styles.
+func selectVariants(c *vnc.Client) {
+	c.Poll(full, time.Second)
+	orig := selected(c)
+	try := func(name string, r image.Rectangle, wait time.Duration, mirrorFull bool, pre int) {
+		var ds []time.Duration
+		for i := 0; i < 12; i++ {
+			n := 30 + i%4
+			for k := 0; k < pre; k++ { // polls before the click, as the hub does
+				c.Poll(r, wait)
+			}
+			t := click(c, image.Pt(stripX(n)+6, 540), 20*time.Millisecond)
+			for time.Since(t) < 2*time.Second {
+				c.Poll(r, wait)
+				if mirrorFull {
+					c.Mirror(full)
+				}
+				if isBlue(c, n) {
+					ds = append(ds, time.Since(t))
+					break
+				}
+			}
+		}
+		fmt.Printf("%-34s %d/12  %s\n", name, len(ds), stats(ds))
+	}
+	try("band, wait 100ms", band, 100*time.Millisecond, false, 0)
+	try("full, wait 100ms", full, 100*time.Millisecond, false, 0)
+	try("full, wait 20ms", full, 20*time.Millisecond, false, 0)
+	try("full, wait 20ms, mirror copy", full, 20*time.Millisecond, true, 0)
+	try("full, wait 20ms, 2 polls before", full, 20*time.Millisecond, true, 2)
+	try("full, wait 50ms, 2 polls before", full, 50*time.Millisecond, true, 2)
+	if orig > 0 {
+		selectCh(c, orig, 20*time.Millisecond, 2*time.Second)
+	}
+}

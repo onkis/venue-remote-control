@@ -14,6 +14,7 @@ import (
 	"path"
 
 	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/mikeball/venue-remote-control/internal/strip"
 	"github.com/mikeball/venue-remote-control/internal/text"
 )
 
@@ -30,6 +31,7 @@ type manifest struct {
 		// Anywhere searches the whole screen instead of only Rect.
 		Anywhere bool `json:"anywhere"`
 	} `json:"templates"`
+	Layout strip.Layout `json:"layout"`
 }
 
 func loadManifest(version string) (*manifest, error) {
@@ -98,4 +100,17 @@ func Font(version string) (*text.Font, error) {
 	}
 	defer f.Close()
 	return text.LoadFont(f)
+}
+
+// Layout returns the strip-band geometry for a VENUE version, measured
+// in spike 20 (docs/spikes/20-mixer-report.md).
+func Layout(version string) (strip.Layout, error) {
+	m, err := loadManifest(version)
+	if err != nil {
+		return strip.Layout{}, err
+	}
+	if len(m.Layout.Bands) == 0 {
+		return strip.Layout{}, fmt.Errorf("VENUE %s has no strip layout", version)
+	}
+	return m.Layout, nil
 }

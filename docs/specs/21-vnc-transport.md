@@ -11,7 +11,7 @@ The client can poll a small part of the screen quickly, and it survives the cons
 ## As built
 
 - **`Client.Poll(r, wait)`**: one incremental request for `r`; applies the update if one starts within `wait`; reports whether one arrived. `Client.Mirror(r)` returns the mirror without asking the server. Spike 20 measured about 20 updates per second on Raw for the full screen as well as the band, so callers normally poll the full screen. `Capture` and `WaitChange` are unchanged.
-- **Encoding:** Raw only.
+- **Encoding:** Raw only. Enough for meters. Spec 24 found that a channel select redraws about 2 MB of panel, which Raw makes slow to fetch; a compressed encoding is a possible later improvement.
 - **`Client.Err()`**: the first error that left the connection unusable. A wait that times out before a message starts is not an error. A read that stalls or ends inside a message, a failed write, or an unknown message type breaks the connection, and every later call fails at once. Writes have a 5 s deadline.
 - **`Link`** (`link.go`) keeps one `Client` connected. `Link.Client(ctx)` returns the live client or dials a new one. After a failure it waits 1 s, 2 s, then 5 s between attempts (`Backoff`), returning a `*DownError` without dialing in between. The call that hit the failure returns its own error.
 - **`Link.OnConnect`** runs on every new connection, the first included. It is where the hub (spec 23) runs the profile check. **`Link.Connects()`** changes when a new connection is made; this replaces the `Reconnected` event in the original text of this spec.
