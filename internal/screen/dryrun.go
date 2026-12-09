@@ -12,8 +12,8 @@ import (
 )
 
 // DryRun is a Session that plays recorded screenshots instead of talking
-// to the console. Each click moves to the next screenshot, staying on the
-// last one. Clicks and keys are recorded, never sent.
+// to the console. Each click, drag or pointer release moves to the next
+// screenshot, staying on the last one. Actions are recorded, never sent.
 type DryRun struct {
 	mu      sync.Mutex
 	screens []*image.RGBA
@@ -22,6 +22,18 @@ type DryRun struct {
 	typed   []string
 	holds   map[int]int // screen index -> captures left before it advances
 	ignore  int         // clicks still to ignore
+	actions []Action
+}
+
+// Action is one pointer or key action a DryRun was asked to perform.
+type Action struct {
+	Kind  string      // click, down, move, up, drag, type, key, keydown, keyup
+	At    image.Point // click, down, move, up; drag start
+	To    image.Point // drag end
+	Steps int         // drag
+	Hold  time.Duration
+	Text  string  // type
+	Key   vnc.Key // key, keydown, keyup
 }
 
 func NewDryRun(screens ...*image.RGBA) *DryRun { return &DryRun{screens: screens} }
@@ -55,17 +67,55 @@ func (d *DryRun) WaitChange(r image.Rectangle, prev *image.RGBA, timeout time.Du
 	return nil, fmt.Errorf("dry run: screen region %v does not change", r)
 }
 
-func (d *DryRun) Click(p image.Point) error {
+func (d *DryRun) Click(p image.Point) error { return d.ClickWith(p, 0) }
+
+func (d *DryRun) ClickWith(p image.Point, hold time.Duration) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.clicks = append(d.clicks, p)
+	d.actions = append(d.actions, Action{Kind: "click", At: p, Hold: hold})
+	d.advance()
+	return nil
+}
+
+// advance moves to the next screenshot, as a finished click or drag
+// does, unless the action is being ignored. The caller holds d.mu.
+func (d *DryRun) advance() {
 	if d.ignore > 0 {
 		d.ignore--
-		return nil
+		return
 	}
 	if d.at < len(d.screens)-1 {
 		d.at++
 	}
+}
+
+func (d *DryRun) note(a Action) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.actions = append(d.actions, a)
+	return nil
+}
+
+func (d *DryRun) PointerDown(p image.Point) error { return d.note(Action{Kind: "down", At: p}) }
+func (d *DryRun) PointerMove(p image.Point) error { return d.note(Action{Kind: "move", At: p}) }
+
+// PointerUp ends a hand-built gesture, so it moves to the next
+// screenshot as a click does.
+func (d *DryRun) PointerUp(p image.Point) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.actions = append(d.actions, Action{Kind: "up", At: p})
+	d.advance()
+	return nil
+}
+
+// Drag is recorded as one action and moves to the next screenshot.
+func (d *DryRun) Drag(from, to image.Point, steps int, hold time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.actions = append(d.actions, Action{Kind: "drag", At: from, To: to, Steps: steps, Hold: hold})
+	d.advance()
 	return nil
 }
 
@@ -73,11 +123,26 @@ func (d *DryRun) Type(s string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.typed = append(d.typed, s)
+	d.actions = append(d.actions, Action{Kind: "type", Text: s})
 	return nil
 }
 
 func (d *DryRun) Key(k vnc.Key) error {
-	return d.Type(fmt.Sprintf("<key %#x>", uint32(k)))
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.typed = append(d.typed, fmt.Sprintf("<key %#x>", uint32(k)))
+	d.actions = append(d.actions, Action{Kind: "key", Key: k})
+	return nil
+}
+
+func (d *DryRun) KeyDown(k vnc.Key) error { return d.note(Action{Kind: "keydown", Key: k}) }
+func (d *DryRun) KeyUp(k vnc.Key) error   { return d.note(Action{Kind: "keyup", Key: k}) }
+
+// Actions returns every pointer and key action asked for, in order.
+func (d *DryRun) Actions() []Action {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return append([]Action(nil), d.actions...)
 }
 
 // Clicks returns the clicks that would have been sent.

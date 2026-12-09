@@ -65,6 +65,16 @@ func (f *fakeSession) Click(p image.Point) error {
 func (f *fakeSession) Type(string) error { return nil }
 func (f *fakeSession) Key(vnc.Key) error { return nil }
 
+func (f *fakeSession) ClickWith(p image.Point, _ time.Duration) error { return f.Click(p) }
+func (f *fakeSession) PointerDown(image.Point) error                  { return nil }
+func (f *fakeSession) PointerMove(image.Point) error                  { return nil }
+func (f *fakeSession) PointerUp(image.Point) error                    { return nil }
+func (f *fakeSession) KeyDown(vnc.Key) error                          { return nil }
+func (f *fakeSession) KeyUp(vnc.Key) error                            { return nil }
+func (f *fakeSession) Drag(_, to image.Point, _ int, _ time.Duration) error {
+	return f.Click(to)
+}
+
 // filingTab is the inactive Filing tab on the Inputs page, measured by
 // hand from inputs.png.
 var filingTab = image.Rect(275, 8, 375, 46)

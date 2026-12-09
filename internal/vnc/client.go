@@ -32,6 +32,23 @@ const (
 	KeyTab       Key = 0xff09
 	KeyEnter     Key = 0xff0d
 	KeyEscape    Key = 0xff1b
+	KeyLeft      Key = 0xff51
+	KeyUp        Key = 0xff52
+	KeyRight     Key = 0xff53
+	KeyDown      Key = 0xff54
+	KeyShift     Key = 0xffe1
+	KeyCtrl      Key = 0xffe3
+	KeyAlt       Key = 0xffe9
+)
+
+// Pointer hold times, per pointer state.
+const (
+	// HoldSlow is for page tabs and the Filing page, where spike 00
+	// found the UI can ignore faster clicks.
+	HoldSlow = 150 * time.Millisecond
+	// HoldFast is for the channel band and the selected-channel panel,
+	// where spike 20 registered 50 of 50 clicks.
+	HoldFast = 20 * time.Millisecond
 )
 
 const (
@@ -50,7 +67,11 @@ type Client struct {
 	fb   *image.RGBA
 
 	// ClickHold is how long each pointer state is held during Click.
+	// It starts as HoldSlow.
 	ClickHold time.Duration
+
+	// buttons is the button mask last sent.
+	buttons byte
 
 	// PixelBytes counts the pixel data bytes received so far.
 	PixelBytes int64
@@ -78,7 +99,7 @@ func DialWith(ctx context.Context, d *net.Dialer, addr, password string) (*Clien
 	if err != nil {
 		return nil, err
 	}
-	c := &Client{conn: conn, r: bufio.NewReader(conn), ClickHold: 150 * time.Millisecond}
+	c := &Client{conn: conn, r: bufio.NewReader(conn), ClickHold: HoldSlow}
 	if deadline, ok := ctx.Deadline(); ok {
 		conn.SetDeadline(deadline)
 	} else {
@@ -184,28 +205,92 @@ func (c *Client) Mirror(r image.Rectangle) *image.RGBA { return c.crop(r) }
 // Pointer sends one pointer event: position p with button mask (bit 0 is
 // the left button).
 func (c *Client) Pointer(p image.Point, mask byte) error {
+	if err := c.write(pointerMsg(p, mask)); err != nil {
+		return err
+	}
+	c.buttons = mask
+	return nil
+}
+
+func pointerMsg(p image.Point, mask byte) []byte {
 	msg := []byte{5, mask, 0, 0, 0, 0}
 	binary.BigEndian.PutUint16(msg[2:], uint16(p.X))
 	binary.BigEndian.PutUint16(msg[4:], uint16(p.Y))
-	return c.write(msg)
+	return msg
 }
 
-// Click moves next to p, onto p, then presses and releases the left
-// button, holding each state for ClickHold. The VENUE UI ignores clicks
-// that are too fast.
-func (c *Client) Click(p image.Point) error {
+// PointerDown moves to p and presses the left button.
+func (c *Client) PointerDown(p image.Point) error { return c.Pointer(p, 1) }
+
+// PointerMove moves to p, keeping the button as it is.
+func (c *Client) PointerMove(p image.Point) error { return c.Pointer(p, c.buttons) }
+
+// PointerUp moves to p and releases the button.
+func (c *Client) PointerUp(p image.Point) error { return c.Pointer(p, 0) }
+
+// Drag presses the left button at from, moves to to in steps equal
+// steps, and releases there, waiting hold after each event. If an event
+// cannot be sent, Drag still tries to release the button, so the console
+// is not left with it held.
+func (c *Client) Drag(from, to image.Point, steps int, hold time.Duration) (err error) {
+	if steps < 1 {
+		steps = 1
+	}
+	send := func(p image.Point, mask byte) error {
+		if err := c.Pointer(p, mask); err != nil {
+			return err
+		}
+		time.Sleep(hold)
+		return nil
+	}
+	if err := send(from, 0); err != nil {
+		return err
+	}
+	at := from
+	defer func() {
+		if err != nil {
+			c.forceRelease(at)
+		}
+	}()
+	if err := send(from, 1); err != nil {
+		return err
+	}
+	for i := 1; i <= steps; i++ {
+		at = image.Pt(from.X+(to.X-from.X)*i/steps, from.Y+(to.Y-from.Y)*i/steps)
+		if err := send(at, 1); err != nil {
+			return err
+		}
+	}
+	return send(to, 0)
+}
+
+// forceRelease sends a button-up at p even on a connection already
+// marked broken. It is a last attempt; its own error is ignored.
+func (c *Client) forceRelease(p image.Point) {
+	c.conn.SetWriteDeadline(time.Now().Add(time.Second))
+	c.conn.Write(pointerMsg(p, 0))
+	c.buttons = 0
+}
+
+// Click is ClickWith using ClickHold.
+func (c *Client) Click(p image.Point) error { return c.ClickWith(p, c.ClickHold) }
+
+// ClickWith moves next to p, onto p, then presses and releases the left
+// button, holding each state for hold. Parts of the VENUE UI ignore
+// clicks that are too fast: see HoldSlow and HoldFast.
+func (c *Client) ClickWith(p image.Point, hold time.Duration) error {
 	steps := []struct {
 		at   image.Point
 		mask byte
 	}{{p.Add(image.Pt(-5, 0)), 0}, {p, 0}, {p, 1}, {p, 0}}
 	for _, s := range steps {
-		msg := []byte{5, s.mask, 0, 0, 0, 0}
-		binary.BigEndian.PutUint16(msg[2:], uint16(s.at.X))
-		binary.BigEndian.PutUint16(msg[4:], uint16(s.at.Y))
-		if err := c.write(msg); err != nil {
+		if err := c.Pointer(s.at, s.mask); err != nil {
+			if s.mask == 0 && c.buttons != 0 {
+				c.forceRelease(p)
+			}
 			return err
 		}
-		time.Sleep(c.ClickHold)
+		time.Sleep(hold)
 	}
 	return nil
 }
@@ -226,14 +311,22 @@ func (c *Client) Type(s string) error {
 
 // Key presses and releases one key.
 func (c *Client) Key(k Key) error {
-	for _, down := range []byte{1, 0} {
-		msg := []byte{4, down, 0, 0, 0, 0, 0, 0}
-		binary.BigEndian.PutUint32(msg[4:], uint32(k))
-		if err := c.write(msg); err != nil {
-			return err
-		}
+	if err := c.KeyDown(k); err != nil {
+		return err
 	}
-	return nil
+	return c.KeyUp(k)
+}
+
+// KeyDown presses k and leaves it held, for modifiers such as KeyCtrl.
+func (c *Client) KeyDown(k Key) error { return c.keyEvent(k, 1) }
+
+// KeyUp releases k.
+func (c *Client) KeyUp(k Key) error { return c.keyEvent(k, 0) }
+
+func (c *Client) keyEvent(k Key, down byte) error {
+	msg := []byte{4, down, 0, 0, 0, 0, 0, 0}
+	binary.BigEndian.PutUint32(msg[4:], uint32(k))
+	return c.write(msg)
 }
 
 func (c *Client) handshake(password string) error {

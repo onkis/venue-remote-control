@@ -28,6 +28,9 @@ type Entry struct {
 	Target     string    `json:"target,omitempty"`
 	X          *int      `json:"x,omitempty"`
 	Y          *int      `json:"y,omitempty"`
+	ToX        *int      `json:"to_x,omitempty"`
+	ToY        *int      `json:"to_y,omitempty"`
+	Steps      int       `json:"steps,omitempty"`
 	Result     string    `json:"result"`
 	Error      string    `json:"error,omitempty"`
 	Screenshot string    `json:"screenshot,omitempty"`
@@ -38,12 +41,22 @@ func NewActionLog(w io.Writer, dir string) *ActionLog { return &ActionLog{w: w, 
 // record writes an entry. If err is set and shot is not nil, the
 // screenshot is saved alongside the log.
 func (l *ActionLog) record(action, target string, at *image.Point, err error, shot image.Image) {
+	l.write(Entry{Action: action, Target: target}, at, err, shot)
+}
+
+// recordDrag writes one entry for a whole drag.
+func (l *ActionLog) recordDrag(target string, from, to image.Point, steps int, err error) {
+	l.write(Entry{Action: "drag", Target: target, ToX: &to.X, ToY: &to.Y, Steps: steps}, &from, err, nil)
+}
+
+func (l *ActionLog) write(e Entry, at *image.Point, err error, shot image.Image) {
 	if l == nil {
 		return
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	e := Entry{Time: time.Now(), Action: action, Target: target, Result: "ok"}
+	action := e.Action
+	e.Time, e.Result = time.Now(), "ok"
 	if at != nil {
 		x, y := at.X, at.Y
 		e.X, e.Y = &x, &y

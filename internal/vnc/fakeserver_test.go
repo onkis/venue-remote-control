@@ -29,6 +29,7 @@ type fakeServer struct {
 	pointer []pointerEvent
 	keys    []keyEvent
 	onClick func(p image.Point, live *image.RGBA)
+	onEvent func(kind string) // "key" or "pointer", in arrival order
 
 	conns    []net.Conn
 	requests [][]updateRequest // per connection, in order
@@ -269,6 +270,9 @@ func (s *fakeServer) readClient(r *bufio.Reader, reqs chan<- updateRequest) {
 			}
 			s.mu.Lock()
 			s.keys = append(s.keys, keyEvent{Down: b[0] == 1, Sym: binary.BigEndian.Uint32(b[3:])})
+			if s.onEvent != nil {
+				s.onEvent("key")
+			}
 			s.mu.Unlock()
 		case 5: // PointerEvent
 			b := make([]byte, 5)
@@ -279,6 +283,9 @@ func (s *fakeServer) readClient(r *bufio.Reader, reqs chan<- updateRequest) {
 			s.mu.Lock()
 			wasDown := len(s.pointer) > 0 && s.pointer[len(s.pointer)-1].Mask&1 == 1
 			s.pointer = append(s.pointer, ev)
+			if s.onEvent != nil {
+				s.onEvent("pointer")
+			}
 			if wasDown && ev.Mask&1 == 0 && s.onClick != nil {
 				s.onClick(ev.At, s.live)
 			}

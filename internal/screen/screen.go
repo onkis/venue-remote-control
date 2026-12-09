@@ -17,8 +17,17 @@ type Session interface {
 	Capture(r image.Rectangle) (*image.RGBA, error)
 	WaitChange(r image.Rectangle, prev *image.RGBA, timeout time.Duration) (*image.RGBA, error)
 	Click(p image.Point) error
+	// ClickWith is Click with a chosen hold per pointer state.
+	ClickWith(p image.Point, hold time.Duration) error
+	PointerDown(p image.Point) error
+	PointerMove(p image.Point) error
+	PointerUp(p image.Point) error
+	// Drag presses at from, moves to to in steps steps and releases.
+	Drag(from, to image.Point, steps int, hold time.Duration) error
 	Type(s string) error
 	Key(k vnc.Key) error
+	KeyDown(k vnc.Key) error
+	KeyUp(k vnc.Key) error
 }
 
 var _ Session = (*vnc.Client)(nil)
@@ -95,6 +104,34 @@ func (sc *Screen) Capture() (*image.RGBA, error) {
 func (sc *Screen) ClickAt(name string, p image.Point) error {
 	err := sc.s.Click(p)
 	sc.Log.record("click", name, &p, err, nil)
+	return err
+}
+
+// ClickAtWith is ClickAt with a chosen hold per pointer state, such as
+// vnc.HoldFast for the channel band.
+func (sc *Screen) ClickAtWith(name string, p image.Point, hold time.Duration) error {
+	err := sc.s.ClickWith(p, hold)
+	sc.Log.record("click", name, &p, err, nil)
+	return err
+}
+
+// Drag drags from one point to another, logged under name as one entry.
+func (sc *Screen) Drag(name string, from, to image.Point, steps int, hold time.Duration) error {
+	err := sc.s.Drag(from, to, steps, hold)
+	sc.Log.recordDrag(name, from, to, steps, err)
+	return err
+}
+
+// WithKey runs fn with key k held down, and releases it afterwards even
+// if fn fails. Use it for modified clicks such as Ctrl-click.
+func (sc *Screen) WithKey(k vnc.Key, fn func() error) error {
+	if err := sc.s.KeyDown(k); err != nil {
+		return err
+	}
+	err := fn()
+	if uerr := sc.s.KeyUp(k); err == nil {
+		err = uerr
+	}
 	return err
 }
 
