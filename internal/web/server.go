@@ -49,6 +49,9 @@ type Server struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	clients atomic.Int64
+
+	meterClients atomic.Int64
+	latest       atomic.Pointer[mixer.MeterFrame]
 }
 
 // New returns a Server for m. Close it before closing m.
@@ -63,10 +66,13 @@ func New(m mixer.Mixer, opt Options) *Server {
 		opt.Logf = func(string, ...any) {}
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	return &Server{mixer: m, opt: opt, ctx: ctx, cancel: cancel}
+	s := &Server{mixer: m, opt: opt, ctx: ctx, cancel: cancel}
+	go s.trackMeters()
+	return s
 }
 
-// Handler serves the static UI at / and the WebSocket at /ws.
+// Handler serves the static UI at /, the control WebSocket at /ws, and
+// the meter feed at /ws/meters and /api/meters.
 func (s *Server) Handler() http.Handler {
 	static, err := fs.Sub(staticFiles, "static")
 	if err != nil {
@@ -74,11 +80,16 @@ func (s *Server) Handler() http.Handler {
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /ws", s.serveWS)
+	mux.HandleFunc("GET /ws/meters", s.serveMetersWS)
+	mux.HandleFunc("GET /api/meters", s.serveMetersAPI)
 	mux.Handle("GET /", http.FileServerFS(static))
 	return mux
 }
 
-// Close disconnects every WebSocket client.
+// MeterClients returns how many meter streams are open.
+func (s *Server) MeterClients() int { return int(s.meterClients.Load()) }
+
+// Close disconnects every WebSocket client and meter stream.
 func (s *Server) Close() { s.cancel() }
 
 // Clients returns how many WebSocket clients are connected.

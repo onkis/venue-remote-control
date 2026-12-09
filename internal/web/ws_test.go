@@ -150,11 +150,13 @@ type fakeMixer struct {
 	subs   map[chan mixer.Event]bool
 	setErr error
 	sets   []mixer.Control
+	meters map[chan mixer.MeterFrame]bool
 }
 
 func newFake() *fakeMixer {
 	return &fakeMixer{
-		subs: map[chan mixer.Event]bool{},
+		subs:   map[chan mixer.Event]bool{},
+		meters: map[chan mixer.MeterFrame]bool{},
 		state: mixer.State{
 			Status:   mixer.Status{Connected: true, Connects: 1, Page: mixer.PageInputs},
 			Controls: map[string]mixer.Control{"in.6.fader": {ID: "in.6.fader", Value: -8.1, From: mixer.FromConsole}},
@@ -210,9 +212,29 @@ func (f *fakeMixer) Set(_ context.Context, id string, value any) error {
 	return nil
 }
 
-func (f *fakeMixer) MeterStrips() []string                              { return nil }
-func (f *fakeMixer) SubscribeMeters() (<-chan mixer.MeterFrame, func()) { return nil, func() {} }
-func (f *fakeMixer) Close()                                             {}
+func (f *fakeMixer) MeterStrips() []string { return []string{"in.1", "in.2"} }
+
+func (f *fakeMixer) SubscribeMeters() (<-chan mixer.MeterFrame, func()) {
+	ch := make(chan mixer.MeterFrame, 16)
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.meters[ch] = true
+	return ch, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		delete(f.meters, ch)
+	}
+}
+
+func (f *fakeMixer) emitFrame(fr mixer.MeterFrame) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for ch := range f.meters {
+		ch <- fr
+	}
+}
+
+func (f *fakeMixer) Close() {}
 
 func TestStaticIndexIsServed(t *testing.T) {
 	_, hs := serve(t, demo(t, -1), Options{})

@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"image"
+	"io"
 	"net"
 	"net/http"
 	"os/signal"
@@ -12,9 +13,74 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/mikeball/venue-remote-control/assets"
+	"github.com/mikeball/venue-remote-control/internal/config"
 	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/mikeball/venue-remote-control/internal/vnc"
 	"github.com/mikeball/venue-remote-control/internal/web"
 )
+
+// liveMixer connects to the console named in the env file. The
+// connection is made, and remade after a drop, in the background.
+func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
+	envFile, _ := cmd.Flags().GetString("env-file")
+	cfg, err := config.Load(envFile)
+	if err != nil {
+		return nil, "", err
+	}
+	dialer, err := vnc.BindDialer(cfg.Bind)
+	if err != nil {
+		return nil, "", err
+	}
+	profile, err := assets.Profile(cfg.Version)
+	if err != nil {
+		return nil, "", err
+	}
+	layout, err := assets.Layout(cfg.Version)
+	if err != nil {
+		return nil, "", err
+	}
+	link := &vnc.Link{Addr: cfg.Addr, Password: cfg.Password, Dialer: dialer, OnConnect: func(c *vnc.Client) error {
+		return profile.Check(c.Mirror(image.Rectangle{Max: c.Size()}))
+	}}
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{})
+	return live, cfg.Version, err
+}
+
+// logStatus prints the console connection's state each time it changes,
+// until the mixer closes.
+func logStatus(out io.Writer, m mixer.Mixer) {
+	last := ""
+	say := func(st mixer.Status) {
+		line := "console: connected, " + st.Page + " page"
+		if stale, why := st.Stale(); stale {
+			line = "console: " + why
+			if st.Error != "" && !st.Connected {
+				line += " (" + st.Error + ")"
+			}
+		}
+		if line != last {
+			fmt.Fprintln(out, line)
+			last = line
+		}
+	}
+	for {
+		events, cancel := m.Subscribe()
+		say(m.State().Status)
+		n := 0
+		for ev := range events {
+			n++
+			if ev.Status != nil {
+				say(*ev.Status)
+			}
+		}
+		cancel()
+		if n == 0 {
+			return // closed at once: the mixer has closed
+		}
+		// Otherwise this reader fell behind and was dropped; start again.
+	}
+}
 
 func serveCmd() *cobra.Command {
 	var demo bool
@@ -23,27 +89,36 @@ func serveCmd() *cobra.Command {
 	var seed uint64
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the mixer to browsers (only --demo so far)",
+		Short: "Serve the mixer to browsers (read-only on a real console so far)",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !demo {
-				return errors.New("serve works only with --demo so far: console writes (spec 30) are not built")
-			}
-			// The demo reads no .env and needs no console.
-			m := mixer.NewDemo(mixer.DemoOptions{Seed: seed, Latency: latency})
-			defer m.Close()
 			out := cmd.OutOrStdout()
-			srv := web.New(m, web.Options{Demo: true, Logf: func(format string, args ...any) {
+			var m mixer.Mixer
+			opt := web.Options{Demo: demo, Logf: func(format string, args ...any) {
 				fmt.Fprintf(out, format+"\n", args...)
-			}})
+			}}
+			what := "demo mixer"
+			if demo {
+				// The demo reads no .env and needs no console.
+				m = mixer.NewDemo(mixer.DemoOptions{Seed: seed, Latency: latency})
+			} else {
+				live, version, err := liveMixer(cmd)
+				if err != nil {
+					return err
+				}
+				m, opt.Version, what = live, version, "console (read-only: meters, faders, mutes and solos)"
+			}
+			defer m.Close()
+			go logStatus(out, m)
+			srv := web.New(m, opt)
 			defer srv.Close()
 
 			ln, err := net.Listen("tcp", addr)
 			if err != nil {
 				return err
 			}
-			fmt.Fprintf(out, "demo mixer on http://%s\n", ln.Addr())
-			fmt.Fprintln(out, "There is no login: anyone who can reach this address can change the mixer.")
+			fmt.Fprintf(out, "%s on http://%s\n", what, ln.Addr())
+			fmt.Fprintln(out, "There is no login: anyone who can reach this address can use it.")
 
 			ctx, stop := signal.NotifyContext(cmd.Context(), syscall.SIGINT, syscall.SIGTERM)
 			defer stop()

@@ -74,8 +74,8 @@ Build in order. Each spec is small and stands alone.
 | 23 | [Mixer hub](23-mixer-hub.md) | Walk | done |
 | 24 | [Strip parser](24-strip-parser.md) | Walk | done, checked on the console |
 | 25 | [Demo simulator](25-demo-simulator.md) | Walk | done |
-| 26 | [Web server and protocol](26-web-server.md) | Walk | done (demo only) |
-| 27 | [Meter feed](27-meter-feed.md) | Walk | |
+| 26 | [Web server and protocol](26-web-server.md) | Walk | done (sets work in the demo only until spec 30) |
+| 27 | [Meter feed](27-meter-feed.md) | Walk | done, checked on the console |
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | |
 | 29 | [MIX view](29-mix-view.md) | Crawl | |
 | 30 | [Console writes](30-console-writes.md) | Crawl | |

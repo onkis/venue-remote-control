@@ -18,7 +18,7 @@
 <h1>VENUE mixer</h1>
 <p id="status">Connecting…</p>
 <p>This is a test page for the server. The mixer UI comes in spec 28.</p>
-<table id="strips"><thead><tr><th>Strip</th><th>Name</th><th>Fader (dB)</th><th>Mute</th></tr></thead><tbody></tbody></table>
+<table id="strips"><thead><tr><th>Strip</th><th>Name</th><th>Fader (dB)</th><th>Mute</th><th>Meter</th></tr></thead><tbody></tbody></table>
 <script>
 "use strict";
 const controls = {};
@@ -55,15 +55,35 @@ function render() {
     const f = controls[s + ".fader"];
     const cell = row.insertCell();
     cell.className = "num";
-    cell.textContent = f <= -150 ? "-INF" : f.toFixed(1);
+    cell.textContent = f === undefined ? "" : f <= -150 ? "-INF" : f.toFixed(1);
     const b = document.createElement("button");
     const muted = controls[s + ".mute"];
     b.textContent = muted ? "Muted" : "Mute";
     b.className = muted ? "on" : "";
     b.onclick = () => ws.send(JSON.stringify({ type: "set", seq: ++seq, id: s + ".mute", value: !muted }));
     row.insertCell().append(b);
+    const m = document.createElement("meter");
+    m.dataset.strip = s;
+    m.value = levels[s] ?? 0;
+    row.insertCell().append(m);
   }
 }
+
+// Meters come on their own socket: a header naming the strips, then frames.
+const levels = {};
+function connectMeters() {
+  let strips = [];
+  const mws = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/meters");
+  mws.onmessage = (e) => {
+    const m = JSON.parse(e.data);
+    if (m.type === "meters") strips = m.strips;
+    if (m.type === "stale") for (const id in levels) levels[id] = 0;
+    if (m.type === "frame") strips.forEach((id, i) => { levels[id] = m.levels[i]; });
+    if (m.type !== "meters") for (const el of document.querySelectorAll("meter")) el.value = levels[el.dataset.strip] ?? 0;
+  };
+  mws.onclose = () => setTimeout(connectMeters, 1000);
+}
+connectMeters();
 
 connect();
 </script>

@@ -36,6 +36,7 @@ const DefaultDemoLatency = 300 * time.Millisecond
 // in the Hub.
 type Demo struct {
 	*board
+	*meterCast
 	opt    DemoOptions
 	strips []string // strips with meters, in frame order
 
@@ -45,8 +46,7 @@ type Demo struct {
 	wake    chan struct{}
 	stop    chan struct{}
 	done    sync.WaitGroup
-	meters  map[chan MeterFrame]struct{}
-	seq     uint64
+	seq     uint64 // meter loop only
 	stopped sync.Once
 }
 
@@ -72,11 +72,11 @@ func NewDemo(opt DemoOptions) *Demo {
 	}
 	opt.Channels = min(opt.Channels, Groups["in"])
 	d := &Demo{
-		board:  newBoard(),
-		opt:    opt,
-		wake:   make(chan struct{}, 1),
-		stop:   make(chan struct{}),
-		meters: map[chan MeterFrame]struct{}{},
+		board:     newBoard(),
+		meterCast: newMeterCast(),
+		opt:       opt,
+		wake:      make(chan struct{}, 1),
+		stop:      make(chan struct{}),
 	}
 	d.seed()
 	now := time.Now()
@@ -238,35 +238,11 @@ func (d *Demo) Close() {
 		close(d.stop)
 		d.done.Wait()
 		d.closeSubs()
-		d.mu.Lock()
-		for ch := range d.meters {
-			close(ch)
-		}
-		d.meters = map[chan MeterFrame]struct{}{}
-		d.mu.Unlock()
+		d.closeMeters()
 	})
 }
 
 func (d *Demo) MeterStrips() []string { return append([]string(nil), d.strips...) }
-
-func (d *Demo) SubscribeMeters() (<-chan MeterFrame, func()) {
-	ch := make(chan MeterFrame, 4)
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.closed {
-		close(ch)
-		return ch, func() {}
-	}
-	d.meters[ch] = struct{}{}
-	return ch, func() {
-		d.mu.Lock()
-		defer d.mu.Unlock()
-		if _, ok := d.meters[ch]; ok {
-			delete(d.meters, ch)
-			close(ch)
-		}
-	}
-}
 
 func (d *Demo) meterLoop() {
 	defer d.done.Done()
@@ -278,16 +254,8 @@ func (d *Demo) meterLoop() {
 			return
 		case <-tick.C:
 		}
-		d.mu.Lock()
-		f := d.Frame(d.seq)
+		d.publishFrame(d.Frame(d.seq))
 		d.seq++
-		for ch := range d.meters {
-			select {
-			case ch <- f:
-			default: // a slow reader misses this frame
-			}
-		}
-		d.mu.Unlock()
 	}
 }
 

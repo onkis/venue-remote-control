@@ -156,6 +156,7 @@ type Hub struct {
 	lastSet  place     // where the Hub last put the console
 	active   time.Time // when a Write or Read command last finished
 	frame    *image.RGBA
+	unseen   bool // a command refreshed the mirror; OnFrame has not seen it
 }
 
 // New starts a Hub on src. Close stops it.
@@ -366,7 +367,8 @@ func (h *Hub) tick(mayRestore bool) bool {
 		h.setStatus(func(s *Status) { s.Error = err.Error() })
 		return false
 	}
-	if changed || h.frame == nil {
+	if changed || h.frame == nil || h.unseen {
+		h.unseen = false
 		h.frame = h.sess.Mirror(h.bounds())
 		page := h.console.Page(h.frame)
 		h.setStatus(func(s *Status) { s.Page = page })
@@ -395,8 +397,14 @@ func (h *Hub) look() (place, error) {
 
 // refresh asks for changes to region r and copies the mirror.
 func (h *Hub) refresh(r image.Rectangle) error {
-	if _, err := h.sess.Poll(r, lookWait); err != nil {
+	changed, err := h.sess.Poll(r, lookWait)
+	if err != nil {
 		return err
+	}
+	if changed {
+		// A command saw this change; the next tick must still hand it
+		// to OnFrame.
+		h.unseen = true
 	}
 	h.frame = h.sess.Mirror(h.bounds())
 	return nil

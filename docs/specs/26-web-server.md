@@ -24,7 +24,7 @@
 ## As built
 
 - **WebSocket library:** `github.com/coder/websocket` v1.8.16 (Mike's choice, 2026-12-09). Pure Go, no dependencies of its own.
-- **`venue serve --demo --addr :8080`** serves the page and `/ws`, prints the address and the no-login warning, and shuts down cleanly on Ctrl-C. Without `--demo` it still refuses: the real console has no `mixer.Mixer` until spec 30.
+- **`venue serve --demo --addr :8080`** serves the page and `/ws`, prints the address and the no-login warning, and shuts down cleanly on Ctrl-C. Without `--demo` it serves the real console read-only (spec 27); every `set` gets an `error` until spec 30.
 - **Static files** are in `internal/web/static`. For now that is one plain test page that lists every strip with its name, fader value and a working mute button. The mixer UI replaces it in spec 28.
 - **Control ids and values** are defined in spec 25 (`internal/mixer/controls.go`).
 
