@@ -76,6 +76,7 @@ export class ControlStore {
     const c = this.controls.get(m.id);
     if (!c || !c.waiting || m.seq !== c.waiting) return false;
     c.waiting = 0;
+    this.rtt = { seq: m.seq, ms: Math.round(this.now() - c.sentAt) };
     if (m.type === "ack" && !m.superseded) {
       c.server = m.value;
       c.approx = false; // it was written exactly
@@ -149,6 +150,7 @@ export class ControlStore {
     const c = this.controls.get(id);
     if (!c || !c.held || c.local === value) return;
     c.local = value;
+    if (!c.dirty) c.dirtyAt = this.now(); // the oldest move not yet sent
     c.dirty = true; // not yet sent
     this.onchange(id);
     const wait = c.lastSend + this.interval - this.now();
@@ -188,8 +190,16 @@ export class ControlStore {
   sendNow(id, c) {
     const seq = this.nextSeq();
     c.lastSend = this.now();
+    // For the server's latency log: how long this change waited here,
+    // and the round trip of the last answered set.
+    const m = { type: "set", seq, id, value: c.local, wait_ms: c.dirty ? Math.round(c.lastSend - c.dirtyAt) : 0 };
+    if (this.rtt) {
+      m.rtt_seq = this.rtt.seq;
+      m.rtt_ms = this.rtt.ms;
+      this.rtt = null;
+    }
     c.dirty = false;
-    if (!this.send({ type: "set", seq, id, value: c.local })) return false;
+    if (!this.send(m)) return false;
     c.waiting = seq;
     c.sentAt = c.lastSend;
     return true;

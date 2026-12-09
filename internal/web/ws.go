@@ -73,6 +73,37 @@ type clientMsg struct {
 	Seq   int64  `json:"seq"`
 	ID    string `json:"id"`
 	Value any    `json:"value"`
+	// Optional, for latency logging (Options.Timing): how long the
+	// value waited in the browser before it was sent, and the round
+	// trip the browser measured for an earlier set.
+	WaitMS float64 `json:"wait_ms,omitempty"`
+	RTTSeq int64   `json:"rtt_seq,omitempty"`
+	RTTMS  float64 `json:"rtt_ms,omitempty"`
+}
+
+// Timing is one client set, timed. All durations are milliseconds.
+type Timing struct {
+	Time   time.Time `json:"time"` // when the server received the set
+	Client int64     `json:"client"`
+	Seq    int64     `json:"seq"`
+	ID     string    `json:"id"`
+	Value  any       `json:"value"`
+	Result string    `json:"result"` // ok, superseded, or error: ...
+	// BrowserWaitMS is how long the value sat in the browser between
+	// the finger producing it and the send (the send throttle).
+	BrowserWaitMS float64 `json:"browser_wait_ms"`
+	// ServerMS is from receiving the set to having its answer.
+	ServerMS float64 `json:"server_ms"`
+	// QueueMS is the part of ServerMS spent waiting for the console to
+	// be free; RunMS the part spent changing it; Steps break RunMS down.
+	QueueMS float64           `json:"queue_ms"`
+	RunMS   float64           `json:"run_ms"`
+	Steps   []mixer.TraceStep `json:"steps,omitempty"`
+	// RTTSeq and RTTMS are the browser's own measurement of an earlier
+	// set: from sending it to receiving its answer. RTTMS minus that
+	// set's ServerMS is network and browser time.
+	RTTSeq int64   `json:"rtt_seq,omitempty"`
+	RTTMS  float64 `json:"rtt_ms,omitempty"`
 }
 
 type replyMsg struct {
@@ -97,6 +128,7 @@ const maxMessage = 4096
 const replyBuffer = 64
 
 type client struct {
+	id     int64
 	s      *Server
 	conn   *websocket.Conn
 	ctx    context.Context
@@ -130,7 +162,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxMessage)
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	c := &client{s: s, conn: conn, ctx: ctx, cancel: cancel, out: make(chan replyMsg, replyBuffer), holds: map[string]*hold{}, floors: map[string]time.Time{}}
+	c := &client{id: s.nextID.Add(1), s: s, conn: conn, ctx: ctx, cancel: cancel, out: make(chan replyMsg, replyBuffer), holds: map[string]*hold{}, floors: map[string]time.Time{}}
 
 	s.clients.Add(1)
 	defer s.clients.Add(-1)
@@ -291,8 +323,26 @@ func (c *client) read() {
 		c.holdControl(m.ID)
 		// Each set waits for the console on its own, so a newer set can
 		// overtake and supersede it.
+		received := time.Now()
 		go func() {
-			err := c.s.mixer.Set(c.ctx, m.ID, value)
+			ctx := c.ctx
+			var tr *mixer.Trace
+			if c.s.opt.Timing != nil {
+				ctx, tr = mixer.WithTrace(ctx)
+			}
+			err := c.s.mixer.Set(ctx, m.ID, value)
+			if c.s.opt.Timing != nil {
+				e := Timing{Time: received, Client: c.id, Seq: m.Seq, ID: m.ID, Value: value, BrowserWaitMS: m.WaitMS, RTTSeq: m.RTTSeq, RTTMS: m.RTTMS,
+					ServerMS: float64(time.Since(received).Microseconds()) / 1000, Result: "ok"}
+				e.QueueMS, e.RunMS, e.Steps = tr.Times()
+				switch {
+				case errors.Is(err, mixer.ErrSuperseded):
+					e.Result = "superseded"
+				case err != nil:
+					e.Result = "error: " + err.Error()
+				}
+				c.s.opt.Timing(e)
+			}
 			switch {
 			case err == nil:
 				c.mu.Lock()

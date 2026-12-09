@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"image"
 	"io"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -127,6 +129,30 @@ func serveCmd() *cobra.Command {
 				}
 			}
 			defer m.Close()
+			if timing, _ := cmd.Flags().GetBool("timing"); timing {
+				if err := os.MkdirAll("var", 0o755); err != nil {
+					return err
+				}
+				f, err := os.OpenFile("var/timing.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+				if err != nil {
+					return err
+				}
+				defer f.Close()
+				var mu sync.Mutex
+				enc := json.NewEncoder(f)
+				opt.Timing = func(e web.Timing) {
+					mu.Lock()
+					defer mu.Unlock()
+					enc.Encode(e)
+					steps := ""
+					for _, s := range e.Steps {
+						steps += fmt.Sprintf(" %s %.0f", s.Name, s.MS)
+					}
+					fmt.Fprintf(out, "timing %-14s %-10s browser wait %4.0f | server %4.0f = queue %4.0f + run %4.0f (%s ) | round trip of #%d: %.0f\n",
+						e.ID, e.Result, e.BrowserWaitMS, e.ServerMS, e.QueueMS, e.RunMS, steps, e.RTTSeq, e.RTTMS)
+				}
+				fmt.Fprintln(out, "timing every set to var/timing.jsonl (milliseconds)")
+			}
 			go logStatus(out, m)
 			srv := web.New(m, opt)
 			defer srv.Close()
@@ -157,6 +183,7 @@ func serveCmd() *cobra.Command {
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "address to listen on")
 	cmd.Flags().BoolVar(&demo, "demo", false, "run a pretend console; needs no VENUE and no settings")
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value (exact, about 0.7 s) instead of dragging the console's fader")
+	cmd.Flags().Bool("timing", false, "log where the time goes for every change a browser makes, to var/timing.jsonl and here")
 	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")
 	cmd.Flags().Uint64Var(&seed, "demo-seed", 1, "seed for the demo's meters")

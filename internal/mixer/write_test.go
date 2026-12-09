@@ -528,3 +528,30 @@ func TestDragRefusesAHeldFaderAndDragsToOff(t *testing.T) {
 		t.Errorf("actions = %+v, want a drag to below the bottom of the travel", a)
 	}
 }
+
+func TestTraceTimesTheStagesOfAWrite(t *testing.T) {
+	l, _, _ := dragger(t, "inputs-ch28-clear.png", "inputs-ch28-box-entered.png")
+	ctx, tr := WithTrace(bg)
+	if err := l.Set(ctx, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	queue, run, steps := tr.Times()
+	var names []string
+	sum := 0.0
+	for _, s := range steps {
+		names = append(names, s.Name)
+		sum += s.MS
+	}
+	if strings.Join(names, " ") != "read select look drag verify" {
+		t.Errorf("steps = %v", names)
+	}
+	if queue < 0 || run <= 0 || sum > run+1 {
+		t.Errorf("queue %v, run %v, steps add to %v", queue, run, sum)
+	}
+	// A set that never reaches the console has no times.
+	ctx, tr = WithTrace(bg)
+	_ = l.Set(ctx, "main.mute", true)
+	if q, r, s := tr.Times(); q != 0 || r != 0 || s != nil {
+		t.Errorf("refused set has times %v %v %v", q, r, s)
+	}
+}

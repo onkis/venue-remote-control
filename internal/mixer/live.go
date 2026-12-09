@@ -32,6 +32,8 @@ type Live struct {
 	settle time.Duration
 	times  writeTimes
 	log    *screen.ActionLog
+	// tr times the write now running, or is nil. Owner goroutine only.
+	tr *Trace
 	// typeFaders: see Options.TypeFaders.
 	typeFaders bool
 	// boxHold is how long the click on the fader box is held.

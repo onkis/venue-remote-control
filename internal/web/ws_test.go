@@ -630,3 +630,22 @@ func TestAPageFromAnotherOriginCannotConnect(t *testing.T) {
 		t.Error("a cross-origin client was counted")
 	}
 }
+
+func TestTimingReportsEachSet(t *testing.T) {
+	got := make(chan Timing, 4)
+	_, hs := serve(t, demo(t, 30*time.Millisecond), Options{Timing: func(e Timing) { got <- e }})
+	c := dial(t, hs)
+	c.greet()
+	data, _ := json.Marshal(map[string]any{"type": "set", "seq": 7, "id": "in.6.fader", "value": -3.0, "wait_ms": 42, "rtt_seq": 6, "rtt_ms": 310})
+	if err := c.conn.Write(bg, websocket.MessageText, data); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case e := <-got:
+		if e.Seq != 7 || e.ID != "in.6.fader" || e.Result != "ok" || e.BrowserWaitMS != 42 || e.RTTSeq != 6 || e.RTTMS != 310 || e.ServerMS < 25 {
+			t.Errorf("timing = %+v", e)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no timing entry")
+	}
+}

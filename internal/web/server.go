@@ -43,6 +43,9 @@ type Options struct {
 	// WriteTimeout is how long one message may take to send before the
 	// client is dropped. Zero means 5 s.
 	WriteTimeout time.Duration
+	// Timing, if set, receives one entry per set a client sends, once
+	// it has been answered.
+	Timing func(Timing)
 	// Logf, if set, receives one line per client connect and disconnect.
 	Logf func(format string, args ...any)
 }
@@ -60,6 +63,7 @@ type Server struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	clients atomic.Int64
+	nextID  atomic.Int64 // numbers clients for the timing log
 
 	meterClients atomic.Int64
 	latest       atomic.Pointer[mixer.MeterFrame]

@@ -84,7 +84,12 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		return fmt.Errorf("%s: changing %s is not built yet: %w", id, param, ErrNoWrites)
 	}
 	requested := fmt.Sprint(v)
+	tr := traceFrom(ctx)
+	tr.enqueue()
 	return l.Do(ctx, Command{Name: fmt.Sprintf("set %s to %s", id, requested), Key: id, Priority: Write, Run: func(t *Turn) error {
+		tr.start()
+		l.tr = tr
+		defer func() { l.tr = nil; tr.finish() }()
 		reached, err := run(t)
 		var shot image.Image
 		if err != nil && !errors.Is(err, ErrHeld) && !errors.Is(err, ErrOperatorMoved) {
@@ -186,6 +191,7 @@ func (l *Live) setCell(t *Turn, id string, loc where, param string, want bool) (
 		if err != nil {
 			return "", err
 		}
+		l.tr.step("read")
 		if is(s) == want {
 			if clicked {
 				t.Set(id, want, FromClient)
@@ -199,10 +205,12 @@ func (l *Live) setCell(t *Turn, id string, loc where, param string, want bool) (
 		}
 		clicked = true
 		l.park(t, loc)
+		l.tr.step("click")
 		s, ok, err := l.watch(t, loc, l.times.cell, func(s strip.Strip, _ *image.RGBA) bool { return is(s) == want })
 		if err != nil {
 			return "", err
 		}
+		l.tr.step("verify")
 		if ok {
 			t.Set(id, want, FromClient)
 			return fmt.Sprint(is(s)), nil
@@ -258,6 +266,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if err != nil {
 			return reached, err
 		}
+		l.tr.step("read")
 		if !s.HasFader {
 			return reached, errors.New("no fader found on this strip")
 		}
@@ -274,6 +283,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if err := t.Select(loc.n); err != nil {
 			return reached, err
 		}
+		l.tr.step("select")
 		img, err := t.Refresh()
 		if err != nil {
 			return reached, err
@@ -285,6 +295,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			}
 			continue
 		}
+		l.tr.step("look")
 		cur, ok := f.CapRow(img)
 		if !ok || !band.IsSelected(img, loc.n) {
 			continue // the panel is still drawing, or the selection moved
@@ -309,6 +320,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			return reached, err
 		}
 		l.park(t, loc)
+		l.tr.step("drag")
 		now := cur
 		_, ok, err = l.watch(t, loc, l.times.drag, func(_ strip.Strip, img *image.RGBA) bool {
 			r, found := f.CapRow(img)
@@ -320,6 +332,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if err != nil {
 			return reached, err
 		}
+		l.tr.step("verify")
 		reached = formatDB(faderValue(f.DB(now)))
 		if ok {
 			return done(now)
