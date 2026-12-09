@@ -79,7 +79,7 @@ Build in order. Each spec is small and stands alone.
 | 27 | [Meter feed](27-meter-feed.md) | Walk | done, checked on the console |
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | built; Safari and iPad not yet checked |
 | 29 | [MIX view](29-mix-view.md) | Crawl | built; iPad not yet checked |
-| 30 | [Console writes](30-console-writes.md) | Crawl | |
+| 30 | [Console writes](30-console-writes.md) | Crawl | built; console run with Mike pending; pan and fader drag not built |
 | 31 | [Channel names](31-channel-names.md) | Crawl | |
 | 32 | [Aux sends](32-aux-sends.md) | Crawl | |
 | 33 | [Snapshots](33-snapshots.md) | Crawl | |

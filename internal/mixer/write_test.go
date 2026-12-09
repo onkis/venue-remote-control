@@ -1,0 +1,396 @@
+package mixer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"image"
+	"os"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/mikeball/venue-remote-control/assets"
+	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/mikeball/venue-remote-control/internal/vnc"
+)
+
+// syncBuffer is a bytes.Buffer safe to read while the hub writes.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) entries(t *testing.T, action string) []screen.Entry {
+	t.Helper()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []screen.Entry
+	for _, line := range strings.Split(strings.TrimSpace(s.b.String()), "\n") {
+		var e screen.Entry
+		if line == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &e); err != nil {
+			t.Fatalf("bad log line %q", line)
+		}
+		if e.Action == action {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// writer is a Live over recorded screens with short waits and a log.
+func writer(t *testing.T, frames ...string) (*Live, *screen.DryRun, *syncBuffer) {
+	t.Helper()
+	layout, err := assets.Layout("3.1.1.286")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var imgs []*image.RGBA
+	for _, f := range frames {
+		imgs = append(imgs, loadPNG(t, f))
+	}
+	d := screen.NewDryRun(imgs...)
+	d.AdvanceOnKey(vnc.KeyEnter) // Enter in the fader box applies the value
+	log := &syncBuffer{}
+	l, err := NewLive(dryRunSource{d}, layout, Options{PollWait: 2 * time.Millisecond, RestoreAfter: time.Hour, Log: screen.NewActionLog(log, t.TempDir())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.times = writeTimes{cell: 40 * time.Millisecond, boxOpen: 40 * time.Millisecond, fader: 40 * time.Millisecond, settle: 300 * time.Millisecond, attempts: 3}
+	l.settle = 0
+	t.Cleanup(l.Close)
+	eventually(t, "the first read", func() bool { return l.State().Status.Page != "" })
+	return l, d, log
+}
+
+// did lists the clicks, typing and keys sent, leaving out pointer moves.
+func did(d *screen.DryRun) []screen.Action {
+	var out []screen.Action
+	for _, a := range d.Actions() {
+		if a.Kind != "move" {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Channel 28's cells: its bank starts at x 401, it is the fourth strip.
+var (
+	mute28 = image.Pt(452, 594)
+	solo28 = image.Pt(452, 579)
+	box    = image.Pt(76, 429)
+)
+
+func TestSetMuteOnAMutedChannelSendsNoClick(t *testing.T) {
+	l, d, log := writer(t, "inputs-ch28-muted.png")
+	if err := l.Set(bg, "in.28.mute", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	if c := l.State().Controls["in.28.mute"]; c.Value != true {
+		t.Errorf("state = %+v", c)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Target != "in.28.mute" || w[0].Requested != "true" || w[0].Reached != "true" || w[0].Result != "ok" {
+		t.Errorf("log = %+v", w)
+	}
+}
+
+func TestSetMuteClicksTheCellOnce(t *testing.T) {
+	l, d, _ := writer(t, "inputs-ch28-clear.png", "inputs-ch28-muted.png")
+	if err := l.Set(bg, "in.28.mute", true); err != nil {
+		t.Fatal(err)
+	}
+	want := screen.Action{Kind: "click", At: mute28, Hold: vnc.HoldFast}
+	if a := did(d); len(a) != 1 || a[0] != want {
+		t.Errorf("actions = %+v, want one %+v", a, want)
+	}
+	if c := l.State().Controls["in.28.mute"]; c.Value != true || c.From != FromClient {
+		t.Errorf("state = %+v", c)
+	}
+	// The pointer is moved off the cell, with no button down.
+	moves := 0
+	for _, a := range d.Actions() {
+		if a.Kind == "move" {
+			moves++
+			if a.At.Y >= 485 {
+				t.Errorf("pointer parked at %v, inside the band", a.At)
+			}
+		}
+	}
+	if moves != 1 {
+		t.Errorf("%d pointer moves, want 1", moves)
+	}
+}
+
+func TestSetSoloAndUnmute(t *testing.T) {
+	l, d, _ := writer(t, "inputs-ch28-clear.png", "inputs-ch28-soloed.png")
+	if err := l.Set(bg, "in.28.solo", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].At != solo28 {
+		t.Errorf("solo actions = %+v", a)
+	}
+	l2, d2, _ := writer(t, "inputs-ch28-muted.png", "inputs-ch28-clear.png")
+	if err := l2.Set(bg, "in.28.mute", false); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d2); len(a) != 1 || a[0].At != mute28 {
+		t.Errorf("unmute actions = %+v", a)
+	}
+}
+
+func TestASwallowedClickIsRetriedOnce(t *testing.T) {
+	l, d, _ := writer(t, "inputs-ch28-clear.png", "inputs-ch28-muted.png")
+	d.IgnoreClicks(1)
+	if err := l.Set(bg, "in.28.mute", true); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(d.Clicks()); n != 2 {
+		t.Errorf("%d clicks, want 2: one swallowed, one that worked", n)
+	}
+}
+
+func TestMuteThatNeverChangesFailsAfterThreeClicksWithAScreenshot(t *testing.T) {
+	l, d, log := writer(t, "inputs-ch28-clear.png")
+	err := l.Set(bg, "in.28.mute", true)
+	if err == nil || !strings.Contains(err.Error(), "did not change after 3 clicks") {
+		t.Fatalf("err = %v", err)
+	}
+	if n := len(d.Clicks()); n != 3 {
+		t.Errorf("%d clicks, want 3", n)
+	}
+	w := log.entries(t, "write")
+	if len(w) != 1 || w[0].Result != "error" || w[0].Screenshot == "" {
+		t.Fatalf("log = %+v, want one failed write with a screenshot", w)
+	}
+	if _, err := os.Stat(w[0].Screenshot); err != nil {
+		t.Errorf("screenshot not saved: %v", err)
+	}
+	// The hub keeps running.
+	if err := l.Set(bg, "in.28.mute", false); err != nil {
+		t.Errorf("a later write failed: %v", err)
+	}
+}
+
+func TestSetFaderTypesIntoTheOpenBox(t *testing.T) {
+	l, d, log := writer(t, "inputs-ch28-clear.png", "inputs-ch28-box-open.png", "inputs-ch28-box-entered.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	want := []screen.Action{
+		{Kind: "click", At: box, Hold: vnc.HoldFast},
+		{Kind: "type", Text: "-5.0"},
+		{Kind: "key", Key: vnc.KeyEnter},
+	}
+	if len(a) != len(want) {
+		t.Fatalf("actions = %+v, want %+v", a, want)
+	}
+	for i := range want {
+		if a[i] != want[i] {
+			t.Errorf("action %d = %+v, want %+v", i, a[i], want[i])
+		}
+	}
+	c := l.State().Controls["in.28.fader"]
+	if c.Value != -5.0 || c.Approx || c.From != FromClient {
+		t.Errorf("state = %+v, want exactly -5 from the client", c)
+	}
+	// Later frames show the cap where -5 puts it: the exact value stays.
+	time.Sleep(60 * time.Millisecond)
+	if c := l.State().Controls["in.28.fader"]; c.Value != -5.0 || c.Approx {
+		t.Errorf("after more polls state = %+v", c)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Requested != "-5" || w[0].Reached != "-5.0 dB" {
+		t.Errorf("log = %+v", w)
+	}
+	// Asking again for the same value does nothing.
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(did(d)); n != len(want) {
+		t.Errorf("a repeat of the same value sent %d more actions", n-len(want))
+	}
+}
+
+func TestSetFaderSelectsTheChannelFirst(t *testing.T) {
+	// Channel 6 is selected in inputs.png.
+	l, d, _ := writer(t, "inputs.png", "inputs-ch28-clear.png", "inputs-ch28-box-open.png", "inputs-ch28-box-entered.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	if len(a) != 4 || a[0].At != image.Pt(452, 540) || a[1].At != box || a[2].Text != "-5.0" || a[3].Key != vnc.KeyEnter {
+		t.Errorf("actions = %+v, want select 28, click the box, type, Enter", a)
+	}
+}
+
+func TestSetFaderTypesNothingIfTheBoxDoesNotOpen(t *testing.T) {
+	l, d, log := writer(t, "inputs-ch28-clear.png")
+	err := l.Set(bg, "in.28.fader", -5.0)
+	if err == nil || !strings.Contains(err.Error(), "did not reach -5.0 dB after 3 attempts") {
+		t.Fatalf("err = %v", err)
+	}
+	for _, a := range did(d) {
+		if a.Kind != "click" || a.At != box {
+			t.Errorf("sent %+v; only clicks on the box are allowed while it stays closed", a)
+		}
+	}
+	if n := len(d.Clicks()); n != 3 {
+		t.Errorf("%d clicks, want 3", n)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Screenshot == "" || w[0].Reached != "-2.9 dB" {
+		t.Errorf("log = %+v", w)
+	}
+	if c := l.State().Controls["in.28.fader"]; c.Value != -2.9 {
+		t.Errorf("state = %+v, want the console's -2.9", c)
+	}
+}
+
+func TestSetFaderClosesABoxThatDidNotTakeTheValue(t *testing.T) {
+	// The box opens, but Enter changes nothing: Escape is pressed, and
+	// the write fails after three tries.
+	l, d, _ := writer(t, "inputs-ch28-clear.png", "inputs-ch28-box-open.png")
+	d.AdvanceOnKey(vnc.KeyTab) // undo the default: Enter must not advance
+	err := l.Set(bg, "in.28.fader", -5.0)
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	esc := 0
+	for _, a := range did(d) {
+		if a.Kind == "key" && a.Key == vnc.KeyEscape {
+			esc++
+		}
+	}
+	if esc == 0 {
+		t.Errorf("the open box was never closed: %+v", did(d))
+	}
+}
+
+func TestSetFaderRefusesAHeldFader(t *testing.T) {
+	l, d, log := writer(t, "inputs-ch28-held.png")
+	err := l.Set(bg, "in.28.fader", -5.0)
+	if !errors.Is(err, ErrHeld) {
+		t.Fatalf("err = %v, want ErrHeld", err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Screenshot != "" {
+		t.Errorf("log = %+v; a held fader is not a failure worth a screenshot", w)
+	}
+}
+
+func TestOperatorWinsDropsAStaleCommand(t *testing.T) {
+	// The request was made when the fader showed 0 dB; by the time it
+	// runs the console shows -10.
+	l, d, _ := writer(t, "inputs-ch28-fader-10.png")
+	loc := l.where["in.28"]
+	var err error
+	if derr := l.Do(bg, Command{Name: "stale", Priority: Write, Run: func(tn *Turn) error {
+		_, err = l.setFader(tn, "in.28.fader", loc, -5.0, Control{ID: "in.28.fader", Value: 0.0}, true)
+		return nil
+	}}); derr != nil {
+		t.Fatal(derr)
+	}
+	if !errors.Is(err, ErrOperatorMoved) {
+		t.Fatalf("err = %v, want ErrOperatorMoved", err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	if c := l.State().Controls["in.28.fader"]; c.Value != -10.0 || !c.Approx || c.From != FromConsole {
+		t.Errorf("state = %+v, want the console's -10", c)
+	}
+
+	// A request made against what the console still shows goes ahead.
+	l2, d2, _ := writer(t, "inputs-ch28-fader-10.png", "inputs-ch28-box-open.png", "inputs-ch28-box-entered.png")
+	if err := l2.Set(bg, "in.28.fader", -5.0); err != nil {
+		t.Fatal(err)
+	}
+	if len(did(d2)) != 3 {
+		t.Errorf("actions = %+v", did(d2))
+	}
+}
+
+func TestOwnEarlierWriteIsNotTheOperator(t *testing.T) {
+	// During a drag, a second request is queued while the first is
+	// still being written. When it runs the fader has moved, but to
+	// where this program put it.
+	layout, _ := assets.Layout("3.1.1.286")
+	band := layout.Bands[PageInputs]
+	l, _, _ := writer(t, "inputs-ch28-box-entered.png")
+	if err := l.Do(bg, Command{Name: "check", Priority: Write, Run: func(*Turn) error {
+		l.exact["in.28.fader"] = -5.0
+		if l.operatorMoved("in.28.fader", band, Control{Value: -2.9}, -5.0) {
+			t.Error("our own write was taken for the operator")
+		}
+		if !l.operatorMoved("in.28.fader", band, Control{Value: -2.9}, -12.0) {
+			t.Error("a move to somewhere else was not noticed")
+		}
+		if l.operatorMoved("in.28.fader", band, Control{Value: -2.9}, -2.2) {
+			t.Error("a one-pixel difference was taken for a move")
+		}
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWritesGoToTheInputsPageFirst(t *testing.T) {
+	l, d, _ := writer(t, "outputs.png", "inputs-ch28-clear.png", "inputs-ch28-muted.png")
+	if err := l.Set(bg, "in.28.mute", true); err != nil {
+		t.Fatal(err)
+	}
+	c := d.Clicks()
+	if len(c) != 2 || c[0] != image.Pt(62, 28) || c[1] != mute28 {
+		t.Errorf("clicks = %v, want the Inputs tab then the mute cell", c)
+	}
+}
+
+func TestWhatCannotBeWrittenYet(t *testing.T) {
+	l, d, _ := writer(t, "inputs-ch28-clear.png")
+	for id, v := range map[string]any{"aux.1.mute": true, "vca.1.fader": 0.0, "in.28.pan": 10.0, "main.fader": 0.0} {
+		if err := l.Set(bg, id, v); !errors.Is(err, ErrNoWrites) {
+			t.Errorf("Set(%s) = %v, want ErrNoWrites", id, err)
+		}
+	}
+	if err := l.Set(bg, "in.40.mute", true); err == nil || !strings.Contains(err.Error(), "does not use this strip") {
+		t.Errorf("a channel the show does not use: %v", err)
+	}
+	if err := l.Set(bg, "in.28.fader", 13.0); err == nil {
+		t.Error("a value above the fader's top was accepted")
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	if w := l.Writable(); len(w) != 2 || w[0] != "in" || w[1] != "fx" {
+		t.Errorf("Writable = %v", w)
+	}
+}
+
+func TestFaderTextIsAlwaysANumber(t *testing.T) {
+	for v, want := range map[float64]string{0: "0.0", -5: "-5.0", 12: "12.0", -90: "-90.0", -8.1: "-8.1", FaderOff: "-150"} {
+		if got, err := faderText(v); err != nil || got != want {
+			t.Errorf("faderText(%v) = %q, %v; want %q", v, got, err, want)
+		}
+	}
+	nan := 0.0
+	nan /= nan
+	for _, v := range []float64{12.1, -90.5, -149, nan} {
+		if got, err := faderText(v); err == nil {
+			t.Errorf("faderText(%v) = %q, want an error", v, got)
+		}
+	}
+}

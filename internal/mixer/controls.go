@@ -20,6 +20,9 @@ type Mixer interface {
 	// It returns ErrSuperseded if a newer Set for the same control
 	// replaced this one before it started.
 	Set(ctx context.Context, id string, value any) error
+	// Writable lists the strip groups ("in", "fx", ...) whose faders,
+	// mutes and solos Set can change. Nil means every control.
+	Writable() []string
 	// MeterStrips lists the strips that have meters, in the order
 	// every MeterFrame uses.
 	MeterStrips() []string

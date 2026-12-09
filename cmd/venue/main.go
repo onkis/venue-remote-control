@@ -44,6 +44,7 @@ func main() {
 	root.AddCommand(fontCmd)
 
 	root.AddCommand(serveCmd())
+	root.AddCommand(writeTestCmd())
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "venue:", err)

@@ -146,12 +146,13 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 // fakeMixer is a Mixer the test drives by hand.
 type fakeMixer struct {
-	mu     sync.Mutex
-	state  mixer.State
-	subs   map[chan mixer.Event]bool
-	setErr error
-	sets   []mixer.Control
-	meters map[chan mixer.MeterFrame]bool
+	writable []string
+	mu       sync.Mutex
+	state    mixer.State
+	subs     map[chan mixer.Event]bool
+	setErr   error
+	sets     []mixer.Control
+	meters   map[chan mixer.MeterFrame]bool
 }
 
 func newFake() *fakeMixer {
@@ -219,6 +220,7 @@ func (f *fakeMixer) Set(_ context.Context, id string, value any) error {
 }
 
 func (f *fakeMixer) MeterStrips() []string           { return []string{"in.1", "in.2"} }
+func (f *fakeMixer) Writable() []string              { return f.writable }
 func (f *fakeMixer) MeterPages() map[string][]string { return nil }
 
 func (f *fakeMixer) SubscribeMeters() (<-chan mixer.MeterFrame, func()) {
@@ -490,15 +492,38 @@ func TestNoOlderValueArrivesAfterTheAckOfTheFinalSet(t *testing.T) {
 	}
 }
 
-func TestHelloSaysReadOnly(t *testing.T) {
-	_, hs := serve(t, demo(t, -1), Options{ReadOnly: true})
+func TestReadOnlyServerRefusesSetsButNotThePage(t *testing.T) {
+	d := demo(t, -1)
+	_, hs := serve(t, d, Options{ReadOnly: true})
 	c := dial(t, hs)
-	data, _ := json.Marshal(map[string]any{})
-	_ = data
 	ctx, cancel := context.WithTimeout(bg, time.Second)
 	defer cancel()
 	_, raw, err := c.conn.Read(ctx)
 	if err != nil || !strings.Contains(string(raw), `"read_only":true`) {
+		t.Fatalf("hello = %s, %v", raw, err)
+	}
+	c.set(1, "in.6.mute", true)
+	if m := c.until("the refusal", func(m msg) bool { return m.Type == "error" }); m.Seq != 1 || !strings.Contains(m.Message, "read-only") {
+		t.Errorf("reply = %+v", m)
+	}
+	if v := d.State().Controls["in.6.mute"].Value; v != false {
+		t.Errorf("the mute changed to %v", v)
+	}
+	c.set(2, mixer.PageControl, mixer.PageOutputs)
+	if m := c.until("the page ack", func(m msg) bool { return m.Type == "ack" }); m.Seq != 2 {
+		t.Errorf("page reply = %+v", m)
+	}
+}
+
+func TestHelloListsWhatCanBeWritten(t *testing.T) {
+	f := newFake()
+	f.writable = []string{"in", "fx"}
+	_, hs := serve(t, f, Options{})
+	c := dial(t, hs)
+	ctx, cancel := context.WithTimeout(bg, time.Second)
+	defer cancel()
+	_, raw, err := c.conn.Read(ctx)
+	if err != nil || !strings.Contains(string(raw), `"writable":["in","fx"]`) {
 		t.Errorf("hello = %s, %v", raw, err)
 	}
 }

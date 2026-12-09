@@ -1,0 +1,352 @@
+package mixer
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"image"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/mikeball/venue-remote-control/internal/vnc"
+)
+
+// Errors a write can end with besides a plain failure.
+var (
+	// ErrHeld means someone is holding the fader on the console. A
+	// value written under a held fader sounds for about half a second
+	// before the surface takes it back (spike 20), so nothing is written.
+	ErrHeld = errors.New("someone is holding this fader on the console")
+	// ErrOperatorMoved means the control changed on the console after
+	// the request was made, and not by this program. The operator's
+	// move wins and the request is dropped.
+	ErrOperatorMoved = errors.New("the fader was moved on the console, so your change was dropped")
+)
+
+// writeTimes are how long a write waits for the screen. The defaults
+// are several times what spike 20 measured.
+type writeTimes struct {
+	cell     time.Duration // a mute or solo cell to change after a click (measured 50–130 ms)
+	boxOpen  time.Duration // the fader box to open after a click
+	fader    time.Duration // the fader to move after Enter (measured about 300 ms from the click)
+	settle   time.Duration // the band to match its page
+	attempts int
+}
+
+var defaultWriteTimes = writeTimes{cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+
+// where finds a strip in a band.
+type where struct {
+	page string
+	n    int // position in the band, from 1
+}
+
+// Writable lists the strip groups Set can change: the Inputs page's.
+// Output strips wait for spec 36.
+func (l *Live) Writable() []string { return []string{"in", "fx"} }
+
+// set is Set for everything but PageControl.
+func (l *Live) set(ctx context.Context, id string, value any) error {
+	v, err := CheckValue(id, value)
+	if err != nil {
+		return err
+	}
+	group, num, param, err := ParseID(id)
+	if err != nil {
+		return err
+	}
+	loc, ok := l.where[StripID(group, num)]
+	if !ok || loc.page != PageInputs {
+		return fmt.Errorf("%s: changing this strip is not built yet (spec 36): %w", id, ErrNoWrites)
+	}
+	before, known := l.get(id)
+	var run func(t *Turn) (reached string, err error)
+	switch param {
+	case "mute", "solo":
+		run = func(t *Turn) (string, error) { return l.setCell(t, id, loc, param, v.(bool)) }
+	case "fader":
+		run = func(t *Turn) (string, error) { return l.setFader(t, id, loc, v.(float64), before, known) }
+	default:
+		// Pan needs its box found and its typing format measured on the
+		// console first: text the console cannot parse resets a control.
+		return fmt.Errorf("%s: changing %s is not built yet: %w", id, param, ErrNoWrites)
+	}
+	requested := fmt.Sprint(v)
+	return l.Do(ctx, Command{Name: fmt.Sprintf("set %s to %s", id, requested), Key: id, Priority: Write, Run: func(t *Turn) error {
+		reached, err := run(t)
+		var shot image.Image
+		if err != nil && !errors.Is(err, ErrHeld) && !errors.Is(err, ErrOperatorMoved) {
+			if img, rerr := t.Refresh(); rerr == nil {
+				shot = img // what the console showed when the write failed
+			}
+		}
+		l.log.RecordWrite(id, requested, reached, err, shot)
+		if err != nil {
+			return fmt.Errorf("%s: %w", id, err)
+		}
+		return nil
+	}})
+}
+
+// read shows the strip's page if needed and returns the strip as the
+// band shows it now. It waits out a half-drawn page.
+func (l *Live) read(t *Turn, loc where) (strip.Strip, *image.RGBA, error) {
+	if err := t.ShowPage(loc.page); err != nil {
+		return strip.Strip{}, nil, err
+	}
+	band := l.layout.Bands[loc.page]
+	for deadline := time.Now().Add(l.times.settle); ; {
+		img, err := t.Refresh()
+		if err != nil {
+			return strip.Strip{}, nil, err
+		}
+		if l.layout.Page(img) == loc.page {
+			parsed := band.Parse(img)
+			if l.bandMatches(loc.page, parsed, img) {
+				s := parsed[loc.n-1]
+				if !s.Present {
+					return s, img, errors.New("the show does not use this strip")
+				}
+				return s, img, nil
+			}
+		}
+		if err := t.Context().Err(); err != nil {
+			return strip.Strip{}, nil, err
+		}
+		if time.Now().After(deadline) {
+			return strip.Strip{}, nil, fmt.Errorf("the console did not settle on the %s page", loc.page)
+		}
+	}
+}
+
+// watch polls the band until ok says the strip is as wanted, or wait
+// passes. It returns the last reading.
+func (l *Live) watch(t *Turn, loc where, wait time.Duration, ok func(strip.Strip, *image.RGBA) bool) (strip.Strip, bool, error) {
+	band := l.layout.Bands[loc.page]
+	var s strip.Strip
+	for deadline := time.Now().Add(wait); ; {
+		img, err := t.RefreshRect(image.Rectangle{}) // the box and the band are far apart: whole screen
+		if err != nil {
+			return s, false, err
+		}
+		s = band.Parse(img)[loc.n-1]
+		if ok(s, img) {
+			return s, true, nil
+		}
+		if err := t.Context().Err(); err != nil {
+			return s, false, err
+		}
+		if time.Now().After(deadline) {
+			return s, false, nil
+		}
+	}
+}
+
+// park moves the pointer off the strip's cells: the console tints the
+// cell under the pointer, which could make a lit solo read as unlit.
+func (l *Live) park(t *Turn, loc where) {
+	if p, ok := l.layout.Bands[loc.page].ClickPoint(loc.n); ok {
+		t.Session().PointerMove(image.Pt(p.X, p.Y-60)) // above the band; a move selects nothing
+	}
+}
+
+// setCell makes a mute or solo cell match want. The console only has a
+// toggle, so the cell is read before every click: a click is sent only
+// when a fresh reading shows the wrong state. A swallowed click is then
+// retried, and a click that worked but showed late cannot be doubled
+// unless the screen took longer than times.cell to change.
+func (l *Live) setCell(t *Turn, id string, loc where, param string, want bool) (string, error) {
+	band := l.layout.Bands[loc.page]
+	is := func(s strip.Strip) bool {
+		if param == "solo" {
+			return s.Solo
+		}
+		return s.Mute
+	}
+	x, _ := band.X(loc.n)
+	y := band.MuteY
+	if param == "solo" {
+		y = band.SoloY
+	}
+	clicked := false
+	for attempt := 0; attempt < l.times.attempts; attempt++ {
+		s, _, err := l.read(t, loc)
+		if err != nil {
+			return "", err
+		}
+		if is(s) == want {
+			if clicked {
+				t.Set(id, want, FromClient)
+			} else {
+				t.Set(id, want, FromConsole) // it was already so
+			}
+			return fmt.Sprint(want), nil
+		}
+		if err := t.Screen().ClickAtWith(param+" cell of "+id, image.Pt(x+6, y), vnc.HoldFast); err != nil {
+			return "", err
+		}
+		clicked = true
+		l.park(t, loc)
+		s, ok, err := l.watch(t, loc, l.times.cell, func(s strip.Strip, _ *image.RGBA) bool { return is(s) == want })
+		if err != nil {
+			return "", err
+		}
+		if ok {
+			t.Set(id, want, FromClient)
+			return fmt.Sprint(is(s)), nil
+		}
+	}
+	return fmt.Sprint(!want), fmt.Errorf("%s did not change after %d clicks", param, l.times.attempts)
+}
+
+// faderText is what to type into the fader box for a value. Only a
+// number goes out: text the console cannot parse sets the fader to
+// 0 dB (spike 20).
+func faderText(v float64) (string, error) {
+	if v == FaderOff {
+		return "-150", nil // the console shows -INF
+	}
+	if math.IsNaN(v) || v < FaderMin || v > FaderMax {
+		return "", fmt.Errorf("%v dB is not a fader value", v)
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64), nil
+}
+
+// sameSpot reports whether the band, showing a fader at shown dB,
+// agrees with value: the cap is within a pixel of where value puts it.
+func sameSpot(band strip.Band, value, shown float64) bool {
+	row := func(v float64) int {
+		if v <= FaderOff {
+			return band.Row(math.Inf(-1))
+		}
+		return band.Row(v)
+	}
+	d := row(value) - row(shown)
+	return d >= -1 && d <= 1
+}
+
+// setFader types an exact value into the selected channel's fader box.
+func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Control, known bool) (string, error) {
+	text, err := faderText(want)
+	if err != nil {
+		return "", err
+	}
+	band := l.layout.Bands[loc.page]
+	panel := l.layout.Panel
+	box := image.Pt(panel.FaderBox[0], panel.FaderBox[1])
+	reached := ""
+	for attempt := 0; attempt < l.times.attempts; attempt++ {
+		s, _, err := l.read(t, loc)
+		if err != nil {
+			return reached, err
+		}
+		if !s.HasFader {
+			return reached, errors.New("no fader found on this strip")
+		}
+		shown := faderValue(s.FaderDB)
+		reached = formatDB(shown)
+		if s.Touched {
+			return reached, ErrHeld
+		}
+		if attempt == 0 && known && l.operatorMoved(id, band, before, shown) {
+			delete(l.exact, id)
+			t.SetApprox(id, shown, FromConsole)
+			return reached, ErrOperatorMoved
+		}
+		if e, ok := l.exact[id]; ok && e == want && sameSpot(band, want, shown) {
+			return formatDB(want), nil // already there, exactly
+		}
+
+		if err := t.Select(loc.n); err != nil {
+			return reached, err
+		}
+		img, err := t.Refresh()
+		if err != nil {
+			return reached, err
+		}
+		switch panel.BoxState(img) {
+		case strip.BoxMissing:
+			return reached, errors.New("this channel's panel has no fader box where one is expected")
+		case strip.BoxOpen:
+			// Left open by someone; close it without entering anything.
+			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		if err := t.Screen().ClickAtWith("fader box of "+id, box, l.boxHold); err != nil {
+			return reached, err
+		}
+		// Nothing is typed until the box is seen open on the right
+		// channel: keys sent anywhere else could do anything.
+		_, open, err := l.watch(t, loc, l.times.boxOpen, func(s strip.Strip, img *image.RGBA) bool {
+			return panel.BoxState(img) == strip.BoxOpen
+		})
+		if err != nil {
+			return reached, err
+		}
+		if !open {
+			continue
+		}
+		if img, err = t.Refresh(); err != nil {
+			return reached, err
+		}
+		if !band.IsSelected(img, loc.n) || panel.BoxState(img) != strip.BoxOpen {
+			// The selection moved under us. Close the box and start again.
+			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		if err := t.Screen().Type("fader value for "+id, text); err != nil {
+			return reached, err
+		}
+		if err := t.Screen().Key("enter the fader value", vnc.KeyEnter); err != nil {
+			return reached, err
+		}
+		s, ok, err := l.watch(t, loc, l.times.fader, func(s strip.Strip, img *image.RGBA) bool {
+			return panel.BoxState(img) == strip.BoxClosed && s.HasFader && sameSpot(band, want, faderValue(s.FaderDB))
+		})
+		if err != nil {
+			return reached, err
+		}
+		if s.HasFader {
+			reached = formatDB(faderValue(s.FaderDB))
+		}
+		if ok {
+			// The band agrees to within a pixel, and typed values land
+			// exactly (spike 20), so the value is recorded as typed.
+			l.exact[id] = want
+			t.Set(id, want, FromClient)
+			return formatDB(want), nil
+		}
+		if img, err := t.Refresh(); err == nil && panel.BoxState(img) == strip.BoxOpen {
+			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
+				return reached, err
+			}
+		}
+	}
+	return reached, fmt.Errorf("the fader did not reach %s after %d attempts", formatDB(want), l.times.attempts)
+}
+
+// operatorMoved reports whether a fader now showing shown dB was moved
+// on the console since before was read, rather than by this program.
+func (l *Live) operatorMoved(id string, band strip.Band, before Control, shown float64) bool {
+	was, ok := before.Value.(float64)
+	if !ok || sameSpot(band, was, shown) {
+		return false
+	}
+	if e, ok := l.exact[id]; ok && sameSpot(band, e, shown) {
+		return false // it is where this program last put it
+	}
+	return true
+}
+
+func formatDB(v float64) string {
+	if v <= FaderOff {
+		return "-INF"
+	}
+	return strconv.FormatFloat(v, 'f', 1, 64) + " dB"
+}

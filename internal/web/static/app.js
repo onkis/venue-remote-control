@@ -203,11 +203,13 @@ function renderStatus() {
 function renderHello(m) {
   const badge = $("badge");
   badge.hidden = false;
-  badge.className = m.demo ? "demo" : "readonly";
+  badge.className = m.demo ? "demo" : "";
   badge.textContent = m.demo ? "DEMO" : m.read_only ? "LIVE · READ ONLY" : "LIVE";
-  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it yet." : "");
+  badge.classList.toggle("readonly", !m.demo && !!m.read_only);
+  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Input and FX faders, mutes and solos change the console; the other strips only show it." : "");
   store.readOnly = !!m.read_only;
-  mix.setReadOnly(!!m.read_only);
+  store.writable = m.writable || null;
+  mix.lockChanged();
 }
 
 // ---- Sockets ----

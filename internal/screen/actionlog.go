@@ -34,6 +34,10 @@ type Entry struct {
 	Result     string    `json:"result"`
 	Error      string    `json:"error,omitempty"`
 	Screenshot string    `json:"screenshot,omitempty"`
+	// For a write to a console control: what was asked for and what
+	// the console showed afterwards.
+	Requested string `json:"requested,omitempty"`
+	Reached   string `json:"reached,omitempty"`
 }
 
 func NewActionLog(w io.Writer, dir string) *ActionLog { return &ActionLog{w: w, dir: dir} }
@@ -48,6 +52,12 @@ func (l *ActionLog) record(action, target string, at *image.Point, err error, sh
 // as a whole command made of several clicks.
 func (l *ActionLog) Record(action, target string, err error) {
 	l.record(action, target, nil, err, nil)
+}
+
+// RecordWrite writes an entry for a change to one console control. If
+// err is set and shot is not nil, the screenshot is saved.
+func (l *ActionLog) RecordWrite(control, requested, reached string, err error, shot image.Image) {
+	l.write(Entry{Action: "write", Target: control, Requested: requested, Reached: reached}, nil, err, shot)
 }
 
 // recordDrag writes one entry for a whole drag.

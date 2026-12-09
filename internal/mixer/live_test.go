@@ -375,9 +375,9 @@ func TestLiveSetPageRejectsOtherPages(t *testing.T) {
 	}
 }
 
-func TestLiveRefusesSet(t *testing.T) {
+func TestLiveRefusesWhatIsNotBuilt(t *testing.T) {
 	l, d := newLive(t, "inputs.png")
-	if err := l.Set(bg, "in.6.mute", true); !errors.Is(err, ErrNoWrites) {
+	if err := l.Set(bg, "aux.6.mute", true); !errors.Is(err, ErrNoWrites) {
 		t.Errorf("err = %v, want ErrNoWrites", err)
 	}
 	if n := len(d.Actions()); n != 0 {

@@ -325,13 +325,14 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 			t.Errorf("strip %d: feed %v/%v, parser %v/%v", i+1, m.Levels[i], m.Peaks[i], s.Level, s.Peak)
 		}
 	}
-	// The control socket carries what the band shows, and refuses sets.
+	// The control socket carries what the band shows, and refuses sets
+	// to strips that cannot be written yet.
 	c := dial(t, hs)
 	st := c.greet()
 	if st.Controls["in.6.fader"].Value != -8.1 || st.Controls["in.6.fader"].From != mixer.FromConsole {
 		t.Errorf("in.6.fader = %+v, want -8.1 read from the console", st.Controls["in.6.fader"])
 	}
-	c.set(1, "in.6.mute", true)
+	c.set(1, "aux.6.mute", true)
 	if m := c.until("a reply", func(m msg) bool { return m.Seq == 1 }); m.Type != "error" || !strings.Contains(m.Message, "not built") {
 		t.Errorf("set on the real console: %+v", m)
 	}

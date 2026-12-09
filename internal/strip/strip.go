@@ -58,6 +58,45 @@ type Layout struct {
 	Tabs map[string][2]int `json:"tabs"`
 	// TabClickY is the row to click a tab at.
 	TabClickY int `json:"tab_click_y"`
+	// Panel describes the selected-channel panel on the Inputs page.
+	Panel Panel `json:"panel"`
+}
+
+// Panel locates controls of the selected channel's panel.
+type Panel struct {
+	// FaderBox is a point inside the fader's value box. Clicking it
+	// opens the box for typing with its text selected.
+	FaderBox [2]int `json:"fader_box"`
+	// FaderBoxEdge is a point on the box's left border: black when the
+	// box is closed, white while it is open for typing.
+	FaderBoxEdge [2]int `json:"fader_box_edge"`
+}
+
+// FaderBoxState reads the fader value box.
+type FaderBoxState int
+
+const (
+	BoxMissing FaderBoxState = iota // the panel does not show the box here
+	BoxClosed
+	BoxOpen // waiting for typing
+)
+
+// BoxState reports the state of the selected channel's fader value box.
+func (p Panel) BoxState(img *image.RGBA) FaderBoxState {
+	if p.FaderBox == [2]int{} {
+		return BoxMissing
+	}
+	edge := img.RGBAAt(p.FaderBoxEdge[0], p.FaderBoxEdge[1])
+	// Two pixels in from the border, on the edge's row: the box's
+	// background, clear of the digits.
+	in := img.RGBAAt(p.FaderBoxEdge[0]+4, p.FaderBoxEdge[1])
+	switch {
+	case edge.R > 0xd0 && edge.G > 0xd0 && edge.B > 0xd0:
+		return BoxOpen
+	case edge.R < 0x30 && edge.G < 0x30 && edge.B < 0x30 && in.B > in.R && in.R < 0x40:
+		return BoxClosed // black border, dark navy inside
+	}
+	return BoxMissing
 }
 
 // Strip is what one strip shows.

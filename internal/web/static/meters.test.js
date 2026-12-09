@@ -321,6 +321,11 @@ tests.push(
     eq([h.store.grab("in.6.fader"), h.store.tap("in.6.mute", true)], [false, false], "read-only");
     eq(h.sent.length, 0, "nothing sent");
     eq(h.store.value("in.6.mute"), false, "value unchanged");
+    h.store.readOnly = false;
+    h.store.writable = ["fx"];
+    eq([h.store.grab("in.6.fader"), h.store.canWrite("in.6.mute")], [false, false], "group not writable");
+    h.store.writable = ["in", "fx"];
+    eq(h.store.canWrite("in.6.mute"), true, "group writable");
   }],
   ["with the server gone, changes do not stick", () => {
     const h = harness();

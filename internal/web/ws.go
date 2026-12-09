@@ -38,6 +38,9 @@ type helloMsg struct {
 	Version  string `json:"version,omitempty"`
 	Demo     bool   `json:"demo"`
 	ReadOnly bool   `json:"read_only"`
+	// Writable lists the strip groups whose controls can be changed.
+	// Absent means all of them (unless read_only).
+	Writable []string `json:"writable,omitempty"`
 	// EchoHoldMS tells the client how long its own sets shield a
 	// control from other values.
 	EchoHoldMS int64 `json:"echo_hold_ms"`
@@ -144,7 +147,7 @@ func (c *client) run() string {
 	st := c.s.mixer.State()
 	connects := st.Status.Connects
 
-	hello := helloMsg{Type: "hello", Protocol: Protocol, Version: c.s.opt.Version, Demo: c.s.opt.Demo, ReadOnly: c.s.opt.ReadOnly, EchoHoldMS: c.s.opt.EchoHold.Milliseconds()}
+	hello := helloMsg{Type: "hello", Protocol: Protocol, Version: c.s.opt.Version, Demo: c.s.opt.Demo, ReadOnly: c.s.opt.ReadOnly, Writable: c.s.mixer.Writable(), EchoHoldMS: c.s.opt.EchoHold.Milliseconds()}
 	if err := c.send(hello); err != nil {
 		return err.Error()
 	}
@@ -279,6 +282,10 @@ func (c *client) read() {
 		value, err := mixer.CheckValue(m.ID, m.Value)
 		if err != nil {
 			c.reply(replyMsg{Type: "error", Seq: m.Seq, ID: m.ID, Message: err.Error()})
+			continue
+		}
+		if c.s.opt.ReadOnly && m.ID != mixer.PageControl {
+			c.reply(replyMsg{Type: "error", Seq: m.Seq, ID: m.ID, Message: "this server is read-only"})
 			continue
 		}
 		c.holdControl(m.ID)

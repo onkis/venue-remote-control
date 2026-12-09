@@ -249,6 +249,9 @@ func (d *Demo) Close() {
 
 func (d *Demo) MeterStrips() []string { return append([]string(nil), d.strips...) }
 
+// Writable is nil: the demo accepts every control.
+func (d *Demo) Writable() []string { return nil }
+
 // MeterPages is nil: the demo's frames carry every strip.
 func (d *Demo) MeterPages() map[string][]string { return nil }
 

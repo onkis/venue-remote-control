@@ -1,0 +1,100 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/mikeball/venue-remote-control/internal/mixer"
+)
+
+// writeTestCmd is spec 30's acceptance run: many mute and fader sets on
+// one spare channel of the real console, timed, then put back.
+func writeTestCmd() *cobra.Command {
+	var channel, count int
+	cmd := &cobra.Command{
+		Use:   "write-test",
+		Short: "Time mute and fader sets on one spare channel of the console, then put it back",
+		Long: "Sets the channel's mute and fader many times and checks each on the screen.\n" +
+			"The channel's audio is muted, unmuted and moved between -20 and -30 dB while it runs:\n" +
+			"use a channel nothing is listening to. The mute and fader are put back at the end\n" +
+			"(the fader to within a pixel of the console's small fader, about 0.7 dB).",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if channel < 1 {
+				return fmt.Errorf("--channel is required: the spare channel to test on")
+			}
+			out := cmd.OutOrStdout()
+			live, _, err := liveMixer(cmd)
+			if err != nil {
+				return err
+			}
+			defer live.Close()
+			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			defer cancel()
+
+			muteID, faderID := mixer.ID("in", channel, "mute"), mixer.ID("in", channel, "fader")
+			var mute0, fader0 mixer.Control
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+				st := live.State()
+				var ok1, ok2 bool
+				mute0, ok1 = st.Controls[muteID]
+				fader0, ok2 = st.Controls[faderID]
+				if ok1 && ok2 {
+					break
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("channel %d was not read from the console within 20 s (status: %+v)", channel, st.Status)
+				}
+			}
+			fmt.Fprintf(out, "channel %d starts with mute %v, fader %v\n", channel, mute0.Value, fader0.Value)
+			// Put the channel back whatever happens, on a fresh context.
+			defer func() {
+				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer rcancel()
+				e1 := live.Set(rctx, faderID, fader0.Value)
+				e2 := live.Set(rctx, muteID, mute0.Value)
+				fmt.Fprintf(out, "put back: fader %v (%v), mute %v (%v)\n", fader0.Value, errText(e1), mute0.Value, errText(e2))
+			}()
+
+			run := func(what, id string, value func(i int) any) {
+				var took []time.Duration
+				failed := 0
+				for i := 0; i < count; i++ {
+					start := time.Now()
+					if err := live.Set(ctx, id, value(i)); err != nil {
+						failed++
+						fmt.Fprintf(out, "  %s set %d (%v) failed: %v\n", what, i+1, value(i), err)
+						continue
+					}
+					took = append(took, time.Since(start))
+				}
+				if len(took) == 0 {
+					fmt.Fprintf(out, "%s: 0/%d reached the requested state\n", what, count)
+					return
+				}
+				sort.Slice(took, func(a, b int) bool { return took[a] < took[b] })
+				ms := func(d time.Duration) int64 { return d.Milliseconds() }
+				fmt.Fprintf(out, "%s: %d/%d reached the requested state; p50 %d ms, p90 %d ms, max %d ms\n", what, count-failed, count,
+					ms(took[len(took)/2]), ms(took[len(took)*9/10]), ms(took[len(took)-1]))
+			}
+			start := mute0.Value == true
+			run("mute", muteID, func(i int) any { return (i%2 == 0) != start }) // every set is a real change
+			run("fader", faderID, func(i int) any { return -20.0 - float64(i%11) })
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
+	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
+	return cmd
+}
+
+func errText(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	return err.Error()
+}

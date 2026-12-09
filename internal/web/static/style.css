@@ -495,9 +495,10 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 .scribble .name:empty { display: none; }
 
 /* A console that cannot be changed yet: controls show, but do not move. */
-#mix-view.readonly .fader, #mix-view.readonly .pan { cursor: default; }
-#mix-view.readonly .fader .cap { filter: saturate(0.4) brightness(0.8); }
-#mix-view.readonly .strip button { cursor: default; }
+/* A strip the server will not change: shown, but not offered. */
+.strip.locked .fader, .strip.locked .pan { cursor: default; }
+.strip.locked .fader .cap { filter: saturate(0.4) brightness(0.8); }
+.strip.locked button { cursor: default; }
 
 #fine {
   height: 28px;

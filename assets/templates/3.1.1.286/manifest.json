@@ -338,6 +338,16 @@
         12
       ]
     },
-    "tab_click_y": 28
+    "tab_click_y": 28,
+    "panel": {
+      "fader_box": [
+        76,
+        429
+      ],
+      "fader_box_edge": [
+        55,
+        422
+      ]
+    }
   }
 }

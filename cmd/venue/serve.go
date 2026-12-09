@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/mikeball/venue-remote-control/assets"
 	"github.com/mikeball/venue-remote-control/internal/config"
 	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/mikeball/venue-remote-control/internal/screen"
 	"github.com/mikeball/venue-remote-control/internal/vnc"
 	"github.com/mikeball/venue-remote-control/internal/web"
 )
@@ -43,7 +45,19 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	link := &vnc.Link{Addr: cfg.Addr, Password: cfg.Password, Dialer: dialer, OnConnect: func(c *vnc.Client) error {
 		return profile.Check(c.Mirror(image.Rectangle{Max: c.Size()}))
 	}}
-	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{})
+	if err := os.MkdirAll("var/shots", 0o755); err != nil {
+		return nil, "", err
+	}
+	// One line per change made to the console, and a screenshot of any
+	// that failed. The file stays open for the life of the process.
+	logFile, err := os.OpenFile("var/actions.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, "", err
+	}
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots")})
+	if err != nil {
+		logFile.Close()
+	}
 	return live, cfg.Version, err
 }
 
@@ -106,8 +120,10 @@ func serveCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				m, opt.Version, what = live, version, "console (read-only: meters, faders, mutes and solos)"
-				opt.ReadOnly = true // until console writes are built (spec 30)
+				m, opt.Version, what = live, version, "console (input and FX faders, mutes and solos can be changed)"
+				if opt.ReadOnly, _ = cmd.Flags().GetBool("read-only"); opt.ReadOnly {
+					what = "console (read-only)"
+				}
 			}
 			defer m.Close()
 			go logStatus(out, m)
@@ -139,6 +155,7 @@ func serveCmd() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&addr, "addr", ":8080", "address to listen on")
 	cmd.Flags().BoolVar(&demo, "demo", false, "run a pretend console; needs no VENUE and no settings")
+	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")
 	cmd.Flags().Uint64Var(&seed, "demo-seed", 1, "seed for the demo's meters")
 	return cmd

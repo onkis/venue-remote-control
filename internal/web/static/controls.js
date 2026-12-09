@@ -22,6 +22,7 @@ export class ControlStore {
     this.controls = new Map();
     this.seq = 0;
     this.readOnly = false;
+    this.writable = null; // strip groups that can be changed; null means all
     this.onchange = () => {}; // (id) a control's shown value or pending state changed
     this.onerror = () => {}; // (id, message) the server refused a change
   }
@@ -120,13 +121,19 @@ export class ControlStore {
     return !!c && c.approx && !c.held && !this.pending(id);
   }
 
+  // canWrite reports whether the server will take a change to id.
+  canWrite(id) {
+    if (this.readOnly || !this.has(id)) return false;
+    return !this.writable || this.writable.includes(id.split(".")[0]);
+  }
+
   held(id) {
     return !!this.controls.get(id)?.held;
   }
 
   // grab starts a held change, as a finger landing on a fader.
   grab(id) {
-    if (this.readOnly || !this.has(id)) return false;
+    if (!this.canWrite(id)) return false;
     const c = this.entry(id);
     c.local = this.value(id);
     c.held = true;
@@ -168,7 +175,7 @@ export class ControlStore {
 
   // tap sets a value in one go, as for a mute button or a double-tap.
   tap(id, value) {
-    if (this.readOnly || !this.has(id)) return false;
+    if (!this.canWrite(id)) return false;
     const c = this.entry(id);
     this.clearTimer(c.timer);
     c.timer = null;

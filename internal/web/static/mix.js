@@ -60,8 +60,14 @@ export class MixView {
     this.fine = on;
   }
 
-  setReadOnly(on) {
-    this.root.classList.toggle("readonly", on);
+  // lockChanged marks the strips the server will not change.
+  lockChanged() {
+    for (const [strip, parts] of this.strips) parts.el.classList.toggle("locked", !this.canWrite(strip));
+  }
+
+  canWrite(strip) {
+    const s = this.store;
+    return !s.readOnly && (!s.writable || s.writable.includes(strip.split(".")[0]));
   }
 
   // controlChanged is called for every control whose shown value or
@@ -124,6 +130,7 @@ export class MixView {
     const store = this.store;
     const root = el("div", "strip kind-" + kind);
     root.dataset.strip = strip;
+    root.classList.toggle("locked", !this.canWrite(strip));
     const parts = { strip, el: root, meterIds, lastTap: 0, lastX: 0, lastY: 0 };
 
     parts.db = el("output", "db");

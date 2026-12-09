@@ -8,6 +8,7 @@ import (
 	"math"
 	"time"
 
+	"github.com/mikeball/venue-remote-control/internal/screen"
 	"github.com/mikeball/venue-remote-control/internal/strip"
 	"github.com/mikeball/venue-remote-control/internal/vnc"
 )
@@ -18,8 +19,8 @@ import (
 // in the strip band go into State. The console shows one of the two
 // bands at a time, so a frame carries one page's meters.
 //
-// The only thing Set can change is PageControl; the rest wait for
-// console writes (spec 30).
+// Set changes mutes, solos and faders of the Inputs page's strips
+// (write.go), and the console page (PageControl).
 type Live struct {
 	*Hub
 	*meterCast
@@ -27,7 +28,16 @@ type Live struct {
 	strips []string // every meter, inputs band then outputs band
 	bands  map[string][]slot
 	pages  map[string][]string
+	where  map[string]where // strip id -> its place in a band
 	settle time.Duration
+	times  writeTimes
+	log    *screen.ActionLog
+	// boxHold is how long the click on the fader box is held.
+	boxHold time.Duration
+	// exact holds fader values this program typed. The band can only
+	// show a fader to the pixel; while the cap stays where a typed
+	// value put it, State keeps the typed value. Owner goroutine only.
+	exact map[string]float64
 
 	// Owner goroutine only.
 	seq      uint64
@@ -49,8 +59,8 @@ type slot struct {
 
 var _ Mixer = (*Live)(nil)
 
-// ErrNoWrites is returned by Live.Set.
-var ErrNoWrites = errors.New("console writes are not built yet (spec 30)")
+// ErrNoWrites is returned by Live.Set for a control it cannot change yet.
+var ErrNoWrites = errors.New("not built")
 
 // pageKeys are the console's own shortcuts for the two strip pages.
 var pageKeys = map[string]vnc.Key{PageInputs: vnc.KeyF1, PageOutputs: vnc.KeyF2}
@@ -62,7 +72,8 @@ const pageWait = 4 * time.Second
 // NewLive starts a Hub on src and reads the strip bands described by
 // layout. Options.OnFrame is replaced.
 func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
-	l := &Live{meterCast: newMeterCast(), layout: layout, bands: map[string][]slot{}, pages: map[string][]string{}, settle: pageSettle}
+	l := &Live{meterCast: newMeterCast(), layout: layout, bands: map[string][]slot{}, pages: map[string][]string{}, settle: pageSettle,
+		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, exact: map[string]float64{}}
 	for _, page := range []string{PageInputs, PageOutputs} {
 		band, ok := layout.Bands[page]
 		if !ok {
@@ -87,6 +98,9 @@ func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 					l.pages[page] = append(l.pages[page], id)
 				}
 				l.bands[page] = append(l.bands[page], s)
+				if s.control != "" {
+					l.where[s.control] = where{page: page, n: len(l.bands[page])}
+				}
 			}
 		}
 	}
@@ -129,10 +143,11 @@ func (l *Live) MeterPages() map[string][]string {
 	return out
 }
 
-// Set changes the console page for PageControl and refuses the rest.
+// Set changes one control on the console and returns once the screen
+// shows it.
 func (l *Live) Set(ctx context.Context, id string, value any) error {
 	if id != PageControl {
-		return fmt.Errorf("%s: %w", id, ErrNoWrites)
+		return l.set(ctx, id, value)
 	}
 	page, _ := value.(string)
 	key, ok := pageKeys[page]
@@ -207,8 +222,14 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 			continue
 		}
 		if s.HasFader {
-			// Read from the cap's pixel row: good to about a pixel.
-			t.SetApprox(id+".fader", faderValue(s.FaderDB), FromConsole)
+			shown := faderValue(s.FaderDB)
+			if e, ok := l.exact[id+".fader"]; ok && sameSpot(l.layout.Bands[page], e, shown) {
+				// Still where a typed value put it: keep the exact value.
+			} else {
+				delete(l.exact, id+".fader")
+				// Read from the cap's pixel row: good to about a pixel.
+				t.SetApprox(id+".fader", shown, FromConsole)
+			}
 		}
 		t.Set(id+".mute", s.Mute, FromConsole)
 		t.Set(id+".solo", s.Solo, FromConsole)
