@@ -193,6 +193,11 @@ func (f *fakeMixer) emit(ev mixer.Event) {
 	if ev.Status != nil {
 		f.state.Status = *ev.Status
 	}
+	for i := range ev.Changes {
+		if ev.Changes[i].At.IsZero() {
+			ev.Changes[i].At = time.Now() // as a real mixer stamps them
+		}
+	}
 	for _, c := range ev.Changes {
 		f.state.Controls[c.ID] = c
 	}
@@ -442,6 +447,59 @@ func TestEchoHoldKeepsOtherValuesFromTheClientThatSet(t *testing.T) {
 	}
 	if len(late.Changes) != 1 || late.Changes[0].ID != "in.6.fader" || late.Changes[0].Value != -5.6 {
 		t.Errorf("held change = %+v, want the console's -5.6", late.Changes)
+	}
+}
+
+func TestNoOlderValueArrivesAfterTheAckOfTheFinalSet(t *testing.T) {
+	// A drag against a slow console: several sets, most superseded.
+	// Whatever the timing, once the client has the ack of its last set
+	// it must never be sent a different value for that control, or the
+	// fader would jump back.
+	d := demo(t, 60*time.Millisecond)
+	_, hs := serve(t, d, Options{EchoHold: 100 * time.Millisecond})
+	c := dial(t, hs)
+	c.greet()
+	const last = 20
+	for i := 1; i <= last; i++ {
+		c.set(i, "in.6.fader", -float64(i))
+		time.Sleep(15 * time.Millisecond)
+	}
+	acked := false
+	deadline := time.Now().Add(600 * time.Millisecond)
+	for time.Now().Before(deadline) {
+		m, err := c.read(time.Until(deadline))
+		if err != nil {
+			break
+		}
+		if m.Type == "ack" && m.Seq == last {
+			if m.Value != -float64(last) {
+				t.Fatalf("final ack = %+v", m)
+			}
+			acked = true
+		}
+		if m.Type == "change" && acked {
+			for _, ch := range m.Changes {
+				if ch.ID == "in.6.fader" && ch.Value != -float64(last) {
+					t.Errorf("after the final ack the client was sent %v", ch.Value)
+				}
+			}
+		}
+	}
+	if !acked {
+		t.Fatal("the final set was never acked")
+	}
+}
+
+func TestHelloSaysReadOnly(t *testing.T) {
+	_, hs := serve(t, demo(t, -1), Options{ReadOnly: true})
+	c := dial(t, hs)
+	data, _ := json.Marshal(map[string]any{})
+	_ = data
+	ctx, cancel := context.WithTimeout(bg, time.Second)
+	defer cancel()
+	_, raw, err := c.conn.Read(ctx)
+	if err != nil || !strings.Contains(string(raw), `"read_only":true`) {
+		t.Errorf("hello = %s, %v", raw, err)
 	}
 }
 

@@ -31,6 +31,9 @@ const Protocol = 1
 type Options struct {
 	// Demo is reported to clients in hello.
 	Demo bool
+	// ReadOnly is reported to clients in hello: the mixer refuses to
+	// change faders, mutes and the like, so the UI should not offer to.
+	ReadOnly bool
 	// Version is the console software version, reported in hello.
 	Version string
 	// EchoHold is how long after a client sets a control the server

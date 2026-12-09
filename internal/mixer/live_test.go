@@ -83,6 +83,12 @@ func TestLivePublishesWhatTheParserReads(t *testing.T) {
 		if got := st[id+".fader"].Value; s.HasFader && got != faderValue(s.FaderDB) {
 			t.Errorf("%s fader = %v, parser says %v", id, got, s.FaderDB)
 		}
+		if s.HasFader && !st[id+".fader"].Approx {
+			t.Errorf("%s fader is not marked approximate", id)
+		}
+		if st[id+".mute"].Approx {
+			t.Errorf("%s mute is marked approximate", id)
+		}
 		if st[id+".mute"].From != FromConsole {
 			t.Errorf("%s was not marked as read from the console", id)
 		}

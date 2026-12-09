@@ -23,6 +23,10 @@ type Control struct {
 	Value any       `json:"value"`
 	At    time.Time `json:"at"`
 	From  Origin    `json:"from"`
+	// Approx marks a value read from a coarse source, such as a fader
+	// position measured in screen pixels, where one pixel is 0.6 dB or
+	// more. The true value can differ by about that much.
+	Approx bool `json:"approx,omitempty"`
 }
 
 // Status describes the connection and what the console is showing.
@@ -127,14 +131,18 @@ func (b *board) publish(ev Event) {
 	}
 }
 
-// set records a control's value and publishes it if the value changed.
-func (b *board) set(id string, value any, from Origin) {
+// set records a control's exact value and publishes it if it changed.
+func (b *board) set(id string, value any, from Origin) { b.put(id, value, from, false) }
+
+// put records a control's value and publishes it if the value, or
+// whether it is approximate, changed.
+func (b *board) put(id string, value any, from Origin, approx bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	old, ok := b.state.Controls[id]
-	c := Control{ID: id, Value: value, At: time.Now(), From: from}
+	c := Control{ID: id, Value: value, At: time.Now(), From: from, Approx: approx}
 	b.state.Controls[id] = c
-	if !ok || old.Value != value {
+	if !ok || old.Value != value || old.Approx != approx {
 		b.publish(Event{Changes: []Control{c}})
 	}
 }

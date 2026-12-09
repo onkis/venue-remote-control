@@ -1,0 +1,337 @@
+// The MIX view: a scrolling bay of channel strips and a pinned master.
+// Strips are DOM; each strip's meter is a small canvas.
+
+import { groupStrips, drawMeter, readColors } from "./meters.js";
+import { MARKS, OFF, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
+
+const kindOrder = ["in", "fx", "aux", "pq", "matrix", "group", "vca"];
+const kindTag = { in: "", fx: "FX", aux: "AUX", pq: "PQ", matrix: "MTX", group: "GRP", vca: "VCA" };
+const doubleTapMs = 320;
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+
+// stripOf splits a control id: "in.6.fader" -> ["in.6", "fader"].
+export function stripOf(id) {
+  const dot = id.lastIndexOf(".");
+  return [id.slice(0, dot), id.slice(dot + 1)];
+}
+
+// sortStrips orders strip ids by kind, then number.
+export function sortStrips(ids) {
+  const key = (id) => {
+    const [kind, num] = id.split(".");
+    return [kindOrder.indexOf(kind), Number(num) || 0];
+  };
+  return ids
+    .filter((id) => kindOrder.includes(id.split(".")[0]))
+    .sort((a, b) => {
+      const [ka, na] = key(a);
+      const [kb, nb] = key(b);
+      return ka - kb || na - nb;
+    });
+}
+
+export class MixView {
+  constructor(root, store, levels) {
+    this.root = root;
+    this.bay = root.querySelector(".bay");
+    this.masterBox = root.querySelector(".master");
+    this.store = store;
+    this.levels = levels;
+    this.fine = false;
+    this.strips = new Map(); // strip id -> parts
+    this.order = [];
+    this.groups = [];
+    this.raf = 0;
+    this.last = 0;
+    this.queued = false;
+    this.colors = readColors();
+    this.tick = this.tick.bind(this);
+    new ResizeObserver(() => this.sizeMeters()).observe(root);
+    document.fonts?.ready.then(() => (this.colors = readColors()));
+  }
+
+  setFine(on) {
+    this.fine = on;
+  }
+
+  setReadOnly(on) {
+    this.root.classList.toggle("readonly", on);
+  }
+
+  // controlChanged is called for every control whose shown value or
+  // pending state changed.
+  controlChanged(id) {
+    const [strip, param] = stripOf(id);
+    const parts = this.strips.get(strip);
+    if (param === "fader" && (!parts || !this.store.has(id))) {
+      this.queueRebuild(); // a strip appeared or went
+      return;
+    }
+    if (parts) this.render(parts, param);
+  }
+
+  queueRebuild() {
+    if (this.queued) return;
+    this.queued = true;
+    queueMicrotask(() => {
+      this.queued = false;
+      this.rebuild();
+    });
+  }
+
+  // rebuild makes the strips match the controls the store knows.
+  rebuild() {
+    const have = this.store.ids().filter((id) => id.endsWith(".fader")).map((id) => stripOf(id)[0]);
+    const order = sortStrips(have);
+    const master = have.includes("main") || this.levels.ids.some((id) => id.startsWith("main."));
+    const key = order.join() + "|" + master + "|" + this.levels.ids.filter((id) => id.startsWith("main.")).join();
+    if (key === this.key) return;
+    this.key = key;
+    this.order = order;
+    this.groups = groupStrips(order);
+
+    const starts = new Set(this.groups.map((g) => g.strips[0].id));
+    const old = this.strips;
+    this.strips = new Map();
+    this.bay.textContent = "";
+    for (const id of order) {
+      const parts = old.get(id) ?? this.makeStrip(id, [id]);
+      parts.el.classList.toggle("bank-start", starts.has(id));
+      this.strips.set(id, parts);
+      this.bay.append(parts.el);
+    }
+    this.masterBox.textContent = "";
+    this.masterBox.hidden = !master;
+    if (master) {
+      const sides = this.levels.ids.filter((id) => id.startsWith("main."));
+      const parts = this.makeStrip("main", sides.length ? sides : []);
+      this.strips.set("main", parts);
+      this.masterBox.append(parts.el);
+    }
+    for (const parts of this.strips.values()) for (const p of ["fader", "mute", "solo", "pan", "name"]) this.render(parts, p);
+    this.sizeMeters();
+    this.onbanks?.();
+  }
+
+  makeStrip(strip, meterIds) {
+    const [kind, num] = strip.split(".");
+    const store = this.store;
+    const root = el("div", "strip kind-" + kind);
+    root.dataset.strip = strip;
+    const parts = { strip, el: root, meterIds, lastTap: 0, lastX: 0, lastY: 0 };
+
+    parts.db = el("output", "db");
+    parts.db.setAttribute("aria-label", "Level");
+    root.append(parts.db);
+
+    // Pan: a centre-zero slider.
+    parts.pan = el("div", "pan");
+    parts.pan.setAttribute("role", "slider");
+    parts.pan.setAttribute("aria-label", "Pan");
+    parts.pan.setAttribute("aria-valuemin", "-100");
+    parts.pan.setAttribute("aria-valuemax", "100");
+    parts.panFill = el("div", "pan-fill");
+    parts.panThumb = el("div", "pan-thumb");
+    parts.pan.append(parts.panFill, parts.panThumb);
+    root.append(parts.pan);
+    this.slider(parts.pan, strip + ".pan", parts, {
+      start: () => store.value(strip + ".pan") ?? 0,
+      travel: () => parts.pan.clientWidth - 12,
+      to: (start, dx, dy, travel) => dragPan(start, dx, travel, this.fine),
+      reset: 0,
+    });
+
+    for (const [param, label] of [["mute", "MUTE"], ["solo", "SOLO"]]) {
+      const b = el("button", param, label);
+      b.type = "button";
+      b.onclick = () => store.tap(strip + "." + param, !store.value(strip + "." + param));
+      parts[param] = b;
+      root.append(b);
+    }
+
+    const row = el("div", "fader-row");
+    const scale = el("div", "scale");
+    for (const db of MARKS) {
+      const m = el("span", db === 0 ? "zero" : "", formatMark(db));
+      m.style.setProperty("--at", String(dbToPos(db === OFF ? -1000 : db)));
+      scale.append(m);
+    }
+    parts.fader = el("div", "fader");
+    parts.fader.setAttribute("role", "slider");
+    parts.fader.setAttribute("aria-label", "Fader");
+    parts.fader.setAttribute("aria-orientation", "vertical");
+    parts.fader.append(el("div", "slot"), el("div", "cap"));
+    this.slider(parts.fader, strip + ".fader", parts, {
+      start: () => dbToPos(store.value(strip + ".fader")),
+      travel: () => parts.fader.clientHeight - parts.fader.querySelector(".cap").offsetHeight,
+      to: (start, dx, dy, travel) => posToDb(dragPos(start, -dy, travel, this.fine)),
+      reset: 0,
+    });
+    parts.canvas = el("canvas", "meter");
+    parts.canvas.style.setProperty("--bars", String(Math.max(1, meterIds.length)));
+    parts.ctx = parts.canvas.getContext("2d");
+    row.append(scale, parts.fader, parts.canvas);
+    root.append(row);
+
+    const scribble = el("div", "scribble");
+    const tag = strip === "main" ? "MAIN" : (kindTag[kind] ? kindTag[kind] + " " : "") + (kind === "in" ? String(num).padStart(2, "0") : num);
+    parts.num = el("span", "num", tag);
+    parts.name = el("span", "name");
+    scribble.append(parts.num, parts.name);
+    root.append(scribble);
+    return parts;
+  }
+
+  // slider wires pointer dragging for a fader or a pan control. Each
+  // control captures its own pointer, so several can move at once.
+  // A drag moves the value by the finger's travel from where it was;
+  // the control does not jump to the finger.
+  slider(target, id, parts, { start, travel, to, reset }) {
+    const store = this.store;
+    let drag = null;
+    const end = (e) => {
+      if (!drag || e.pointerId !== drag.pointer) return;
+      drag = null;
+      store.release(id);
+    };
+    target.addEventListener("pointerdown", (e) => {
+      if (e.button > 0 || drag) return;
+      e.preventDefault();
+      // A second tap close to the first resets the control.
+      if (e.timeStamp - parts.lastTap < doubleTapMs && parts.lastTarget === id && Math.hypot(e.clientX - parts.lastX, e.clientY - parts.lastY) < 30) {
+        parts.lastTap = 0;
+        store.tap(id, reset);
+        return;
+      }
+      parts.lastTap = e.timeStamp;
+      parts.lastTarget = id;
+      parts.lastX = e.clientX;
+      parts.lastY = e.clientY;
+      if (!store.grab(id)) return;
+      target.setPointerCapture(e.pointerId);
+      drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, start: start(), travel: travel() };
+    });
+    target.addEventListener("pointermove", (e) => {
+      if (!drag || e.pointerId !== drag.pointer) return;
+      store.move(id, to(drag.start, e.clientX - drag.x, e.clientY - drag.y, drag.travel));
+    });
+    target.addEventListener("pointerup", end);
+    target.addEventListener("pointercancel", end);
+    target.addEventListener("lostpointercapture", end);
+  }
+
+  // render updates one part of a strip from the store.
+  render(parts, param) {
+    const store = this.store;
+    const id = parts.strip + "." + param;
+    const has = store.has(id);
+    const v = store.value(id);
+    switch (param) {
+      case "fader":
+        parts.fader.hidden = !has;
+        parts.fader.style.setProperty("--pos", String(has ? dbToPos(v) : 0));
+        parts.fader.classList.toggle("held", store.held(id));
+        parts.fader.setAttribute("aria-valuetext", has ? formatDb(v) + " dB" : "");
+        parts.db.textContent = has ? formatDb(v, store.approx(id)) : "";
+        parts.db.title = store.approx(id) ? "Read from the console's small on-screen fader: close, not exact" : "";
+        break;
+      case "mute":
+      case "solo":
+        parts[param].hidden = !has;
+        parts[param].setAttribute("aria-pressed", String(v === true));
+        parts[param].classList.toggle("pending", store.pending(id));
+        break;
+      case "pan": {
+        parts.pan.classList.toggle("none", !has);
+        const pan = has ? v : 0;
+        parts.pan.style.setProperty("--pan", String(pan / 100));
+        parts.pan.setAttribute("aria-valuenow", String(pan));
+        parts.pan.setAttribute("aria-valuetext", formatPan(pan));
+        parts.pan.title = has ? "Pan " + formatPan(pan) : "";
+        parts.pan.classList.toggle("held", store.held(id));
+        break;
+      }
+      case "name":
+        parts.name.textContent = has ? v : "";
+        break;
+    }
+    const waiting = ["fader", "pan", "mute", "solo"].some((p) => store.pending(parts.strip + "." + p));
+    parts.el.classList.toggle("pending", waiting);
+  }
+
+  // banks lists the bay's banks for the drawer.
+  banks() {
+    return this.groups.map(({ key, kind, label }) => ({ key, kind, label, pressed: false }));
+  }
+
+  // selectBank scrolls the bay to a bank.
+  selectBank(key) {
+    const g = this.groups.find((x) => x.key === key);
+    const first = g && this.strips.get(g.strips[0].id);
+    if (first) this.bay.scrollTo({ left: first.el.offsetLeft - this.bay.offsetLeft, behavior: "smooth" });
+  }
+
+  sizeMeters() {
+    const dpr = window.devicePixelRatio || 1;
+    for (const parts of this.strips.values()) {
+      const c = parts.canvas;
+      const w = c.clientWidth;
+      const h = c.clientHeight;
+      if (!w || !h) continue;
+      parts.w = w;
+      parts.h = h;
+      c.width = Math.round(w * dpr);
+      c.height = Math.round(h * dpr);
+      parts.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    this.colors = readColors();
+  }
+
+  start() {
+    if (!this.raf) {
+      this.last = 0;
+      this.sizeMeters();
+      this.raf = requestAnimationFrame(this.tick);
+    }
+  }
+
+  stop() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+  }
+
+  tick(now) {
+    const dt = this.last ? Math.min(now - this.last, 100) : 0;
+    this.last = now;
+    // Only strips on screen are drawn.
+    const left = this.bay.scrollLeft - 150;
+    const right = this.bay.scrollLeft + this.bay.clientWidth + 150;
+    for (const parts of this.strips.values()) {
+      if (!parts.w || !parts.meterIds.length) continue;
+      if (parts.strip !== "main") {
+        const x = parts.el.offsetLeft - this.bay.offsetLeft;
+        if (x > right || x + parts.el.offsetWidth < left) continue;
+      }
+      const ctx = parts.ctx;
+      ctx.clearRect(0, 0, parts.w, parts.h);
+      const n = parts.meterIds.length;
+      const barW = Math.floor((parts.w - (n - 1) * 2) / n);
+      parts.meterIds.forEach((id, i) => {
+        const level = this.levels.step(id, now, dt);
+        if (!level) return;
+        const dim = this.levels.stale || !this.levels.live(id);
+        ctx.globalAlpha = dim ? 0.4 : 1;
+        ctx.fillStyle = level.clip ? this.colors.red : this.colors.off;
+        ctx.fillRect(i * (barW + 2), 0, barW, 4);
+        drawMeter(ctx, this.colors, i * (barW + 2), 7, barW, parts.h - 7, level, dim);
+      });
+    }
+    this.raf = requestAnimationFrame(this.tick);
+  }
+}

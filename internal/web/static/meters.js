@@ -162,30 +162,20 @@ export function layout(groups, width, height, opts = {}) {
   return { cells, labels, height: rowH * rows.length, cell };
 }
 
-// ---- The view ----
+// ---- Levels: the feed's meters, eased for display ----
 
 const clipLatchMs = 2000;
 
-export class MeterBridge {
-  constructor(canvas, scroller) {
-    this.canvas = canvas;
-    this.scroller = scroller;
-    this.ctx = canvas.getContext("2d");
+// Levels holds every strip's meter: where the feed says it is, and
+// where it is drawn this frame. Every view that draws meters shares one.
+export class Levels {
+  constructor() {
     this.ids = [];
-    this.groups = [];
-    this.filter = null; // a group key, or null for every bank
-    this.present = () => true;
     this.pages = null; // console page -> Set of strip ids, from the header
     this.page = ""; // the page the last frame was read from
     this.state = new Map(); // id -> { target, peakIn, shown, hold, clipAt }
     this.stale = false;
-    this.plan = null;
-    this.last = 0;
-    this.raf = 0;
-    this.colors = readColors();
-    this.tick = this.tick.bind(this);
-    new ResizeObserver(() => this.relayout()).observe(scroller);
-    document.fonts?.ready.then(() => this.relayout());
+    this.onstrips = () => {}; // the strip list or the live page changed
   }
 
   // setStrips takes the strip ids from the feed's header, and its map
@@ -198,45 +188,19 @@ export class MeterBridge {
     for (const id of ids) {
       if (!this.state.has(id)) this.state.set(id, { target: 0, peakIn: 0, shown: 0, hold: undefined, clipAt: -Infinity });
     }
-    this.regroup();
+    this.onstrips();
   }
 
-  // setPresent takes a function that says whether the show has a strip.
-  setPresent(fn) {
-    this.present = fn;
-    this.regroup();
-  }
-
-  setFilter(key) {
-    this.filter = key;
-    this.scroller.scrollTop = 0;
-    this.relayout();
-  }
-
-  // banks lists the groups for the drawer: [{ key, kind, label }].
-  banks() {
-    return this.groups.map(({ key, kind, label }) => ({ key, kind, label }));
-  }
-
-  regroup() {
-    const before = JSON.stringify(this.groups);
-    // On a real console only the strips of the page on screen are live.
-    const live = this.pages?.[this.page];
-    this.groups = groupStrips(this.ids.filter((id) => this.present(id) && (!live || live.has(id))));
-    if (this.filter && !this.groups.some((g) => g.key === this.filter)) this.filter = null;
-    if (JSON.stringify(this.groups) !== before) {
-      this.relayout();
-      this.onbanks?.();
-    }
+  // live reports whether a strip's meter is being read right now. On a
+  // real console only the strips of the page on screen are.
+  live(id) {
+    const on = this.pages?.[this.page];
+    return !on || on.has(id);
   }
 
   // frame takes one "frame" message from the feed.
   frame(m) {
     this.stale = false;
-    if ((m.page ?? "") !== this.page) {
-      this.page = m.page ?? "";
-      this.regroup();
-    }
     const now = performance.now();
     for (let i = 0; i < this.ids.length; i++) {
       const s = this.state.get(this.ids[i]);
@@ -245,12 +209,101 @@ export class MeterBridge {
       s.peakIn = clamp01(Math.max(m.peaks?.[i] ?? 0, s.target));
       if (m.clip?.[i]) s.clipAt = now;
     }
+    if ((m.page ?? "") !== this.page) {
+      this.page = m.page ?? "";
+      this.onstrips();
+    }
   }
 
   // setStale marks the feed as stopped: meters fall to nothing and dim.
   setStale(stale) {
     this.stale = stale;
     if (stale) for (const s of this.state.values()) s.target = s.peakIn = 0;
+  }
+
+  // step eases one strip towards its target and returns what to draw:
+  // { shown, peak, clip }, or undefined for a strip with no meter.
+  step(id, now, dt) {
+    const s = this.state.get(id);
+    if (!s) return undefined;
+    if (s.at !== now) {
+      s.shown = ease(s.shown, s.target, dt);
+      s.hold = peakHold(s.hold, Math.max(s.peakIn, s.shown), now);
+      s.at = now;
+    }
+    return { shown: s.shown, peak: s.hold.value, clip: now - s.clipAt < clipLatchMs };
+  }
+}
+
+// drawMeter draws one segmented meter with its bottom at the bottom of
+// the h-tall box at (x, top), and returns the y of its true bottom.
+export function drawMeter(ctx, colors, x, top, w, h, level, stale) {
+  const pitch = h >= 260 ? 5 : 4; // segment plus its 1px gap
+  const count = Math.max(4, Math.floor(h / pitch));
+  const lit = litSegments(level.shown, count);
+  const peakSeg = level.peak > 0.01 ? litSegments(level.peak, count) - 1 : -1;
+  const bottom = top + count * pitch;
+  ctx.globalAlpha = stale ? 0.4 : 1;
+  for (let i = 0; i < count; i++) {
+    const on = i < lit || i === peakSeg;
+    if (!on) ctx.fillStyle = colors.off;
+    else {
+      const zone = segmentZone(i, count);
+      ctx.fillStyle = zone === "green" && (i === lit - 1 || i === peakSeg) ? colors.greenHot : colors[zone];
+    }
+    ctx.fillRect(x, bottom - (i + 1) * pitch, w, pitch - 1);
+  }
+  ctx.globalAlpha = 1;
+  return bottom;
+}
+
+// ---- The METERS view ----
+
+export class MeterBridge {
+  constructor(canvas, scroller, levels) {
+    this.canvas = canvas;
+    this.scroller = scroller;
+    this.levels = levels;
+    this.ctx = canvas.getContext("2d");
+    this.groups = [];
+    this.filter = null; // a group key, or null for every bank
+    this.present = () => true;
+    this.plan = null;
+    this.last = 0;
+    this.raf = 0;
+    this.colors = readColors();
+    this.tick = this.tick.bind(this);
+    new ResizeObserver(() => this.relayout()).observe(scroller);
+    document.fonts?.ready.then(() => this.relayout());
+  }
+
+  // setPresent takes a function that says whether the show has a strip.
+  setPresent(fn) {
+    this.present = fn;
+    this.regroup();
+  }
+
+  // selectBank shows one bank alone, or every bank for null.
+  selectBank(key) {
+    this.filter = key;
+    this.scroller.scrollTop = 0;
+    this.relayout();
+  }
+
+  // banks lists the groups for the drawer.
+  banks() {
+    return [{ key: null, label: "ALL", pressed: this.filter === null }, ...this.groups.map(({ key, kind, label }) => ({ key, kind, label, pressed: this.filter === key }))];
+  }
+
+  regroup() {
+    const before = JSON.stringify(this.groups);
+    const l = this.levels;
+    this.groups = groupStrips(l.ids.filter((id) => this.present(id) && l.live(id)));
+    if (this.filter && !this.groups.some((g) => g.key === this.filter)) this.filter = null;
+    if (JSON.stringify(this.groups) !== before) {
+      this.relayout();
+      this.onbanks?.();
+    }
   }
 
   start() {
@@ -304,32 +357,17 @@ export class MeterBridge {
       ctx.fillRect(l.x, l.y + 19, l.w - 2, 2);
     }
 
+    const stale = this.levels.stale;
     const numberSize = Math.max(10, Math.min(15, Math.floor(plan.cell * 0.62)));
     for (const c of plan.cells) {
-      const s = this.state.get(c.id);
-      if (!s) continue;
-      s.shown = ease(s.shown, s.target, dt);
-      s.hold = peakHold(s.hold, Math.max(s.peakIn, s.shown), now);
-
+      const level = this.levels.step(c.id, now, dt);
+      if (!level) continue;
       const barW = Math.max(3, Math.min(c.w - 4, 30));
       const x = Math.round(c.x + (c.w - barW) / 2);
-      const pitch = c.h >= 260 ? 5 : 4; // segment plus its 1px gap
-      const count = Math.max(4, Math.floor(c.h / pitch));
-      const lit = litSegments(s.shown, count);
-      const peakSeg = s.hold.value > 0.01 ? litSegments(s.hold.value, count) - 1 : -1;
-      const bottom = c.top + count * pitch;
+      const bottom = drawMeter(ctx, colors, x, c.top, barW, c.h, level, stale);
 
-      ctx.globalAlpha = this.stale ? 0.4 : 1;
-      for (let i = 0; i < count; i++) {
-        const on = i < lit || i === peakSeg;
-        if (!on) ctx.fillStyle = colors.off;
-        else {
-          const zone = segmentZone(i, count);
-          ctx.fillStyle = zone === "green" && (i === lit - 1 || i === peakSeg) ? colors.greenHot : colors[zone];
-        }
-        ctx.fillRect(x, bottom - (i + 1) * pitch, barW, pitch - 1);
-      }
-      ctx.fillStyle = now - s.clipAt < clipLatchMs ? colors.red : colors.off;
+      ctx.globalAlpha = stale ? 0.4 : 1;
+      ctx.fillStyle = level.clip ? colors.red : colors.off;
       ctx.fillRect(x, c.clipY, barW, 4);
       ctx.globalAlpha = 1;
 
@@ -341,7 +379,7 @@ export class MeterBridge {
   }
 }
 
-function readColors() {
+export function readColors() {
   const css = getComputedStyle(document.documentElement);
   const v = (name) => css.getPropertyValue(name).trim();
   return {

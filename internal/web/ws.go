@@ -37,6 +37,7 @@ type helloMsg struct {
 	Protocol int    `json:"protocol"`
 	Version  string `json:"version,omitempty"`
 	Demo     bool   `json:"demo"`
+	ReadOnly bool   `json:"read_only"`
 	// EchoHoldMS tells the client how long its own sets shield a
 	// control from other values.
 	EchoHoldMS int64 `json:"echo_hold_ms"`
@@ -101,6 +102,12 @@ type client struct {
 
 	mu    sync.Mutex
 	holds map[string]*hold
+	// floors holds, per control, when this client's last set was
+	// acknowledged. A change stamped at or before that is older than
+	// what the ack told the client, so it is not sent: otherwise a
+	// value kept back during a drag could arrive after the ack of the
+	// final value and make the fader jump back for a moment.
+	floors map[string]time.Time
 }
 
 // hold shields one control from incoming values after the client set it.
@@ -120,7 +127,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	conn.SetReadLimit(maxMessage)
 	ctx, cancel := context.WithCancel(s.ctx)
 	defer cancel()
-	c := &client{s: s, conn: conn, ctx: ctx, cancel: cancel, out: make(chan replyMsg, replyBuffer), holds: map[string]*hold{}}
+	c := &client{s: s, conn: conn, ctx: ctx, cancel: cancel, out: make(chan replyMsg, replyBuffer), holds: map[string]*hold{}, floors: map[string]time.Time{}}
 
 	s.clients.Add(1)
 	defer s.clients.Add(-1)
@@ -137,7 +144,7 @@ func (c *client) run() string {
 	st := c.s.mixer.State()
 	connects := st.Status.Connects
 
-	hello := helloMsg{Type: "hello", Protocol: Protocol, Version: c.s.opt.Version, Demo: c.s.opt.Demo, EchoHoldMS: c.s.opt.EchoHold.Milliseconds()}
+	hello := helloMsg{Type: "hello", Protocol: Protocol, Version: c.s.opt.Version, Demo: c.s.opt.Demo, ReadOnly: c.s.opt.ReadOnly, EchoHoldMS: c.s.opt.EchoHold.Milliseconds()}
 	if err := c.send(hello); err != nil {
 		return err.Error()
 	}
@@ -207,6 +214,9 @@ func (c *client) filter(changes []mixer.Control) []mixer.Control {
 	now := time.Now()
 	var pass []mixer.Control
 	for _, ch := range changes {
+		if !ch.At.After(c.floors[ch.ID]) {
+			continue // older than this client's own acknowledged set
+		}
 		if h, ok := c.holds[ch.ID]; ok && now.Before(h.until) {
 			h.pending = &ch
 			continue
@@ -227,7 +237,7 @@ func (c *client) expired() []mixer.Control {
 		if now.Before(h.until) {
 			continue
 		}
-		if h.pending != nil {
+		if h.pending != nil && h.pending.At.After(c.floors[id]) {
 			due = append(due, *h.pending)
 		}
 		delete(c.holds, id)
@@ -278,6 +288,9 @@ func (c *client) read() {
 			err := c.s.mixer.Set(c.ctx, m.ID, value)
 			switch {
 			case err == nil:
+				c.mu.Lock()
+				c.floors[m.ID] = time.Now()
+				c.mu.Unlock()
 				c.reply(replyMsg{Type: "ack", Seq: m.Seq, ID: m.ID, Value: value})
 			case errors.Is(err, mixer.ErrSuperseded):
 				c.reply(replyMsg{Type: "ack", Seq: m.Seq, ID: m.ID, Superseded: true})

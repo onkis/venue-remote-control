@@ -4,6 +4,9 @@
 
 import { ease, peakHold, litSegments, segmentZone, groupStrips, layout, layoutDefaults } from "./meters.js";
 import { nextDelay } from "./ws.js";
+import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
+import { ControlStore } from "./controls.js";
+import { sortStrips, stripOf } from "./mix.js";
 
 function eq(got, want, what) {
   const g = JSON.stringify(got);
@@ -155,6 +158,202 @@ export const tests = [
     eq([nextDelay(500), nextDelay(1000), nextDelay(4000), nextDelay(5000)], [1000, 2000, 5000, 5000], "delays");
   }],
 ];
+
+// A ControlStore with a clock and timers the test drives by hand.
+function harness(opts = {}) {
+  const h = { t: 0, sent: [], timers: [], up: true, changed: [], errors: [] };
+  h.store = new ControlStore({
+    interval: 100,
+    send: (m) => (h.up ? (h.sent.push(m), true) : false),
+    now: () => h.t,
+    setTimer: (fn, ms) => {
+      const timer = { fn, at: h.t + ms };
+      h.timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer) => {
+      h.timers = h.timers.filter((x) => x !== timer);
+    },
+    ...opts,
+  });
+  h.store.onchange = (id) => h.changed.push(id);
+  h.store.onerror = (id, message) => h.errors.push(id + ": " + message);
+  // advance moves the clock, firing timers that come due.
+  h.advance = (ms) => {
+    const end = h.t + ms;
+    for (;;) {
+      const next = h.timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      h.timers = h.timers.filter((x) => x !== next);
+      h.t = next.at;
+      next.fn();
+    }
+    h.t = end;
+  };
+  h.values = () => h.sent.map((m) => m.value);
+  h.store.load({ "in.6.fader": { id: "in.6.fader", value: -8.1 }, "in.6.mute": { id: "in.6.mute", value: false } });
+  return h;
+}
+
+tests.push(
+  ["fader scale: marks are evenly spaced and convert both ways", () => {
+    MARKS.forEach((db, i) => {
+      const pos = 1 - i / (MARKS.length - 1);
+      eq(posToDb(pos), db, `dB at mark ${i}`);
+      near(dbToPos(db), pos, 1e-9, `position of ${db} dB`);
+    });
+    eq(posToDb(0.005), OFF, "the very bottom is off");
+    eq(posToDb(-1), OFF, "below the bottom");
+    eq(posToDb(2), 12, "above the top");
+    eq(dbToPos(-1000), 0, "far below the scale");
+    eq(dbToPos(50), 1, "above the scale");
+    eq(dbToPos(undefined), 0, "no value");
+  }],
+  ["fader scale: every position round-trips to within a tenth of a dB", () => {
+    for (let i = 0; i <= 2000; i++) {
+      const pos = i / 2000;
+      const db = posToDb(pos);
+      eq(Math.round(db * 10) / 10, db, `posToDb(${pos}) is rounded to a tenth`);
+      if (db === OFF) continue;
+      near(posToDb(dbToPos(db)), db, 0.1001, `round trip at ${pos}`);
+    }
+    for (let i = 1; i <= 2000; i++) ok(posToDb(i / 2000) >= posToDb((i - 1) / 2000), `scale goes down at ${i / 2000}`);
+    near(posToDb(dbToPos(-8.1)), -8.1, 1e-9, "-8.1 dB");
+    near(posToDb(dbToPos(-63.5)), -63.5, 1e-9, "-63.5 dB, below the -40 mark");
+  }],
+  ["readouts", () => {
+    eq([formatDb(3), formatDb(0), formatDb(-8.1), formatDb(OFF), formatDb(-0.04), formatDb(undefined)], ["+3.0", "0.0", "-8.1", "-∞", "0.0", ""], "formatDb");
+    eq([formatDb(-8.1, true), formatDb(OFF, true)], ["≈-8.1", "-∞"], "approximate values");
+    eq(MARKS.map(formatMark), ["+12", "+6", "0", "-5", "-10", "-20", "-40", "∞"], "scale marks");
+    eq([formatPan(0), formatPan(-100), formatPan(37), formatPan(undefined)], ["C", "L100", "R37", ""], "formatPan");
+  }],
+  ["dragging moves by the finger's travel, a quarter as far in FINE", () => {
+    near(dragPos(0.5, 100, 400), 0.75, 1e-9, "up 100 px of 400");
+    near(dragPos(0.5, -100, 400), 0.25, 1e-9, "down 100 px");
+    near(dragPos(0.5, 100, 400, true), 0.5625, 1e-9, "fine");
+    eq([dragPos(0.9, 500, 400), dragPos(0.1, -500, 400)], [1, 0], "stops at the ends");
+    eq(dragPos(0.5, 100, 0), 0.5, "no travel, no movement");
+    eq([dragPan(0, 50, 100), dragPan(0, -25, 100), dragPan(0, 50, 100, true), dragPan(90, 50, 100)], [100, -50, 25, 100], "pan");
+  }],
+  ["a held control shows the finger's value, not the console's", () => {
+    const h = harness();
+    eq(h.store.value("in.6.fader"), -8.1, "at rest");
+    ok(h.store.grab("in.6.fader"), "grab");
+    h.store.move("in.6.fader", -5);
+    h.store.change({ id: "in.6.fader", value: -7.4 }); // the console's read-back
+    eq(h.store.value("in.6.fader"), -5, "while held");
+    ok(h.store.held("in.6.fader"), "held");
+  }],
+  ["after release it keeps the user's value until the server answers", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -5);
+    h.store.release("in.6.fader");
+    const seq = h.sent[h.sent.length - 1].seq;
+    h.store.change({ id: "in.6.fader", value: -6.2 }); // an older value, late
+    eq(h.store.value("in.6.fader"), -5, "waiting for the ack");
+    ok(h.store.pending("in.6.fader"), "pending");
+    h.store.reply({ type: "ack", seq, id: "in.6.fader", value: -5 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-5, false], "acked");
+    h.store.change({ id: "in.6.fader", value: -4.9, approx: true });
+    eq([h.store.value("in.6.fader"), h.store.approx("in.6.fader")], [-4.9, true], "then the console's value shows again");
+  }],
+  ["answers to older requests are ignored", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -5); // sent
+    h.advance(100);
+    h.store.move("in.6.fader", -3); // sent
+    h.store.release("in.6.fader");
+    eq(h.values(), [-5, -3], "sent");
+    h.store.reply({ type: "ack", seq: h.sent[0].seq, id: "in.6.fader", value: -5 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-3, true], "after the first ack");
+    h.store.reply({ type: "ack", seq: h.sent[0].seq, id: "in.6.fader", superseded: true });
+    eq(h.store.pending("in.6.fader"), true, "a superseded ack of an old request changes nothing");
+    h.store.reply({ type: "ack", seq: h.sent[1].seq, id: "in.6.fader", value: -3 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-3, false], "after the last ack");
+  }],
+  ["an error puts the console's value back and reports it", () => {
+    const h = harness();
+    h.store.tap("in.6.mute", true);
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [true, true], "optimistic");
+    h.store.reply({ type: "error", seq: h.sent[0].seq, id: "in.6.mute", message: "the screen did not respond" });
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [false, false], "reverted");
+    eq(h.errors, ["in.6.mute: the screen did not respond"], "reported");
+  }],
+  ["the send throttle: first move at once, then one per interval, then the last", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    for (let i = 1; i <= 25; i++) {
+      h.store.move("in.6.fader", -i); // a move every 10 ms for 250 ms
+      h.advance(10);
+    }
+    // Sends at 0, 100 and 200 ms, each with the newest value by then.
+    eq(h.sent.map((m) => m.value), [-1, -10, -20], "while dragging");
+    h.store.release("in.6.fader");
+    eq(h.values(), [-1, -10, -20, -25], "release sends the final value");
+    h.advance(1000);
+    eq(h.values().length, 4, "nothing more afterwards");
+    eq(h.timers.length, 0, "no timer left running");
+  }],
+  ["the send throttle: nothing is sent twice, or when nothing moved", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.release("in.6.fader");
+    eq(h.sent.length, 0, "a touch with no movement");
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -8.1);
+    eq(h.sent.length, 0, "a move to the same value");
+    h.store.move("in.6.fader", -4);
+    h.store.release("in.6.fader");
+    eq(h.values(), [-4], "the value already sent is not repeated on release");
+    h.store.grab("in.6.fader");
+    h.advance(30);
+    h.store.move("in.6.fader", -2); // 30 ms after the last send: waits
+    eq(h.values(), [-4], "inside the interval");
+    h.advance(70);
+    eq(h.values(), [-4, -2], "sent when the interval is up, while still held");
+  }],
+  ["read-only and unknown controls cannot be changed", () => {
+    const h = harness();
+    eq([h.store.grab("in.9.fader"), h.store.tap("in.9.mute", true)], [false, false], "unknown control");
+    h.store.readOnly = true;
+    eq([h.store.grab("in.6.fader"), h.store.tap("in.6.mute", true)], [false, false], "read-only");
+    eq(h.sent.length, 0, "nothing sent");
+    eq(h.store.value("in.6.mute"), false, "value unchanged");
+  }],
+  ["with the server gone, changes do not stick", () => {
+    const h = harness();
+    h.up = false;
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -3);
+    eq(h.store.value("in.6.fader"), -3, "shown while held");
+    h.store.release("in.6.fader");
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-8.1, false], "back to the console's value");
+    h.up = true;
+    h.store.tap("in.6.mute", true);
+    h.store.disconnected();
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [false, false], "a lost connection drops what was pending");
+  }],
+  ["a request never answered stops being pending", () => {
+    const h = harness();
+    h.store.tap("in.6.mute", true);
+    h.advance(9000);
+    ok(h.store.pending("in.6.mute"), "still waiting at 9 s");
+    h.advance(2000);
+    eq([h.store.pending("in.6.mute"), h.store.value("in.6.mute")], [false, false], "given up at 11 s");
+  }],
+  ["a new state forgets controls that are gone", () => {
+    const h = harness();
+    h.store.load({ "in.7.fader": { id: "in.7.fader", value: 0 } });
+    eq(h.store.ids(), ["in.7.fader"], "ids");
+    eq(h.store.has("in.6.fader"), false, "gone");
+  }],
+  ["strips sort by kind then number", () => {
+    eq(sortStrips(["vca.1", "in.10", "fx.2", "in.2", "main", "aux.1", "group.3", "matrix.1", "pq.2"]), ["in.2", "in.10", "fx.2", "aux.1", "pq.2", "matrix.1", "group.3", "vca.1"], "order, with the master left out");
+    eq([stripOf("in.6.fader"), stripOf("main.mute")], [["in.6", "fader"], ["main", "mute"]], "stripOf");
+  }],
+);
 
 // run runs every test and returns [{ name, error }]; error is "" on a pass.
 export function run() {

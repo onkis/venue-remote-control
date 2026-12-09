@@ -489,6 +489,10 @@ func (t *Turn) Refresh() (*image.RGBA, error) {
 	return t.h.frame, nil
 }
 
+// SetApprox is Set for a value read from a coarse source: see
+// Control.Approx.
+func (t *Turn) SetApprox(id string, value any, origin Origin) { t.h.put(id, value, origin, true) }
+
 // Revisit asks the Hub to hand the current screen to OnFrame again at
 // the next poll even if nothing changes, for an OnFrame that chose not
 // to read it yet.

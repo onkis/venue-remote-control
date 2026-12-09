@@ -1,13 +1,38 @@
 // The shell: top bar, drawer, banners, and the views inside them.
 
 import { connect } from "./ws.js";
-import { MeterBridge } from "./meters.js";
+import { Levels, MeterBridge } from "./meters.js";
+import { ControlStore } from "./controls.js";
+import { MixView } from "./mix.js";
 
 const $ = (id) => document.getElementById(id);
 
+// ---- Shared state ----
+
+const status = {
+  controlUp: false,
+  metersUp: false,
+  everUp: false,
+  console: null, // the last status from /ws
+  staleReason: "", // from the meter feed
+};
+
+let control = null; // the /ws socket, set below
+const levels = new Levels();
+const store = new ControlStore({ send: (m) => !!control && control.send(m) });
+
+// ---- Views ----
+
+const bridge = new MeterBridge($("meters-canvas"), $("meters-view"), levels);
+const mix = new MixView($("mix-view"), store, levels);
+
 // Views in tab order. A view gets a tab when its spec is built.
-const views = [{ id: "meters", label: "METERS" }];
-let current = "meters";
+const views = [
+  { id: "mix", label: "MIX", view: mix },
+  { id: "meters", label: "METERS", view: bridge },
+];
+let current = views.some((v) => "#" + v.id === location.hash) ? location.hash.slice(1) : "mix";
+const active = () => views.find((v) => v.id === current).view;
 
 const tabs = $("tabs");
 for (const v of views) {
@@ -21,14 +46,47 @@ for (const v of views) {
 
 function show(id) {
   current = id;
+  history.replaceState(null, "", "#" + id);
   for (const b of tabs.children) {
     if (b.dataset.view === id) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  for (const v of views) $(v.id + "-view").hidden = v.id !== id;
-  if (id === "meters") bridge.start();
-  else bridge.stop();
+  for (const v of views) {
+    $(v.id + "-view").hidden = v.id !== id;
+    if (v.id !== id) v.view.stop();
+  }
+  $("fine").hidden = id !== "mix";
+  active().relayout?.();
+  active().start();
+  renderBanks();
 }
+
+levels.onstrips = () => {
+  bridge.regroup();
+  mix.rebuild();
+};
+bridge.onbanks = renderBanks;
+mix.onbanks = renderBanks;
+
+store.onchange = (id) => {
+  mix.controlChanged(id);
+  if (id.endsWith(".fader") || id.endsWith(".mute")) bridge.regroup();
+};
+store.onerror = (id, message) => say(message);
+
+// The real console's meter feed lists channels the show does not use;
+// they have no controls, so the bridge leaves them out. The main mix's
+// meters (main.l, main.r) belong to no numbered strip.
+bridge.setPresent((id) => store.ids().length === 0 || store.has(id + ".mute") || store.has(id + ".fader") || id.startsWith("main."));
+
+// ---- FINE ----
+
+const fine = $("fine");
+fine.onclick = () => {
+  const on = fine.getAttribute("aria-pressed") !== "true";
+  fine.setAttribute("aria-pressed", String(on));
+  mix.setFine(on);
+};
 
 // ---- Drawer ----
 
@@ -40,24 +98,24 @@ function setDrawer(open) {
 toggle.onclick = () => setDrawer(!document.body.classList.contains("drawer-open"));
 const narrow = window.matchMedia("(max-width: 700px)");
 
+// The bank buttons belong to the view on screen: in MIX they scroll
+// the bay, in METERS they show one bank alone.
 function renderBanks() {
-  const el = $("banks");
-  el.textContent = "";
-  const add = (key, label, kind) => {
+  const box = $("banks");
+  box.textContent = "";
+  for (const bank of active().banks()) {
     const b = document.createElement("button");
     b.type = "button";
-    b.textContent = label;
-    b.setAttribute("aria-pressed", String(bridge.filter === key));
-    if (kind) b.style.setProperty("--accent", `var(--accent-${kind})`);
+    b.textContent = bank.label;
+    b.setAttribute("aria-pressed", String(bank.pressed));
+    if (bank.kind) b.style.setProperty("--accent", `var(--accent-${bank.kind})`);
     b.onclick = () => {
-      bridge.setFilter(key);
+      active().selectBank(bank.key);
       renderBanks();
       if (narrow.matches) setDrawer(false);
     };
-    el.append(b);
-  };
-  add(null, "ALL");
-  for (const g of bridge.banks()) add(g.key, g.label, g.kind);
+    box.append(b);
+  }
 }
 
 // ---- Console page switch ----
@@ -71,7 +129,7 @@ const consolePages = [
 ];
 let pageSeq = 0;
 let pagePending = "";
-let notice = ""; // a short-lived message, such as a refused page change
+let notice = ""; // a short-lived message, such as a refused change
 let noticeTimer = 0;
 
 function renderPages() {
@@ -88,7 +146,7 @@ function renderPages() {
       b.onclick = () => {
         if (now === p.id) return;
         pagePending = p.id;
-        pageSeq = ++seq;
+        pageSeq = store.nextSeq();
         if (!control.send({ type: "set", seq: pageSeq, id: "console.page", value: p.id })) pagePending = "";
         renderPages();
       };
@@ -108,14 +166,6 @@ function say(text) {
 }
 
 // ---- Status: light, badge, banner ----
-
-const status = {
-  controlUp: false,
-  metersUp: false,
-  everUp: false,
-  console: null, // the last status from /ws
-  staleReason: "", // from the meter feed
-};
 
 function renderStatus() {
   const up = status.controlUp && status.metersUp;
@@ -145,7 +195,7 @@ function renderStatus() {
   const page = up && status.console?.connected ? status.console.page : "";
   $("page").textContent = page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
   renderPages();
-  bridge.setStale(!up || !!stale);
+  levels.setStale(!up || !!stale);
   // The banner changes the height left for the view.
   bridge.relayout();
 }
@@ -154,40 +204,15 @@ function renderHello(m) {
   const badge = $("badge");
   badge.hidden = false;
   badge.className = m.demo ? "demo" : "readonly";
-  badge.textContent = m.demo ? "DEMO" : "LIVE";
-  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown");
-}
-
-// ---- Views ----
-
-const bridge = new MeterBridge($("meters-canvas"), $("meters-view"));
-bridge.onbanks = renderBanks;
-
-// The show's strips, learned from control ids: "in.6.mute" -> "in.6".
-// The real console's meter feed lists channels the show does not use;
-// they have no controls, so they are left out.
-const strips = new Set();
-let haveState = false;
-function learn(ids) {
-  let grew = false;
-  for (const id of ids) {
-    const strip = id.slice(0, id.lastIndexOf("."));
-    if (!strips.has(strip)) {
-      strips.add(strip);
-      grew = true;
-    }
-  }
-  if (grew || !haveState) {
-    haveState = true;
-    // The main mix's meters (main.l, main.r) belong to no numbered strip.
-    bridge.setPresent((id) => strips.size === 0 || strips.has(id) || id.startsWith("main."));
-  }
+  badge.textContent = m.demo ? "DEMO" : m.read_only ? "LIVE · READ ONLY" : "LIVE";
+  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it yet." : "");
+  store.readOnly = !!m.read_only;
+  mix.setReadOnly(!!m.read_only);
 }
 
 // ---- Sockets ----
 
-let seq = 0;
-const control = connect("/ws", {
+control = connect("/ws", {
   onopen() {
     status.controlUp = true;
     status.everUp = true;
@@ -196,6 +221,7 @@ const control = connect("/ws", {
   onclose() {
     status.controlUp = false;
     pagePending = "";
+    store.disconnected();
     renderStatus();
   },
   onmessage(m) {
@@ -205,7 +231,9 @@ const control = connect("/ws", {
         break;
       case "state":
         status.console = m.status;
-        learn(Object.keys(m.controls));
+        store.load(m.controls);
+        mix.rebuild();
+        bridge.regroup();
         renderStatus();
         break;
       case "status":
@@ -213,7 +241,7 @@ const control = connect("/ws", {
         renderStatus();
         break;
       case "change":
-        learn(m.changes.map((c) => c.id));
+        for (const c of m.changes) store.change(c);
         break;
       case "ack":
       case "error":
@@ -221,6 +249,8 @@ const control = connect("/ws", {
           pagePending = "";
           if (m.type === "error") say("The console page did not change: " + m.message);
           else renderPages();
+        } else if (!store.reply(m) && m.type === "error" && !m.id) {
+          say(m.message);
         }
         break;
     }
@@ -240,15 +270,14 @@ connect("/ws/meters", {
   onmessage(m) {
     switch (m.type) {
       case "meters":
-        bridge.setStrips(m.strips, m.pages);
-        renderBanks();
+        levels.setStrips(m.strips, m.pages);
         break;
       case "frame":
         if (status.staleReason) {
           status.staleReason = "";
           renderStatus();
         }
-        bridge.frame(m);
+        levels.frame(m);
         break;
       case "stale":
         status.staleReason = m.reason;
@@ -259,11 +288,10 @@ connect("/ws/meters", {
 });
 
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && current === "meters") bridge.start();
-  else bridge.stop();
+  if (document.visibilityState === "visible") active().start();
+  else for (const v of views) v.view.stop();
 });
 
 setDrawer(false);
-renderBanks();
 show(current);
 renderStatus();

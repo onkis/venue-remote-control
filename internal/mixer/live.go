@@ -207,7 +207,8 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 			continue
 		}
 		if s.HasFader {
-			t.Set(id+".fader", faderValue(s.FaderDB), FromConsole)
+			// Read from the cap's pixel row: good to about a pixel.
+			t.SetApprox(id+".fader", faderValue(s.FaderDB), FromConsole)
 		}
 		t.Set(id+".mute", s.Mute, FromConsole)
 		t.Set(id+".solo", s.Solo, FromConsole)

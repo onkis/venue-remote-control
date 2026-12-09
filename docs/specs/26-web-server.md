@@ -34,8 +34,8 @@ Server to client:
 
 | Type | Fields | When |
 |------|--------|------|
-| `hello` | `protocol` (1), `version`, `demo`, `echo_hold_ms` | first message |
-| `state` | `status`, `controls` (object keyed by id; each has `id`, `value`, `at`, `from`) | after `hello`, and again each time the console connection comes back |
+| `hello` | `protocol` (1), `version`, `demo`, `read_only` (spec 29), `echo_hold_ms` | first message |
+| `state` | `status`, `controls` (object keyed by id; each has `id`, `value`, `at`, `from`, and `approx` when the value was read from a coarse source) | after `hello`, and again each time the console connection comes back |
 | `change` | `changes` (list of controls) | a control changed |
 | `status` | `status`: `connected`, `connects`, `connected_at`, `page`, `error`, `stale`, `stale_reason` | connection or page changed |
 | `ack` | `seq`, `id`, `value` (as stored, for example rounded to tenths) or `superseded: true` | a `set` was written, or replaced by a newer `set` for the same control |

@@ -107,6 +107,7 @@ func serveCmd() *cobra.Command {
 					return err
 				}
 				m, opt.Version, what = live, version, "console (read-only: meters, faders, mutes and solos)"
+				opt.ReadOnly = true // until console writes are built (spec 30)
 			}
 			defer m.Close()
 			go logStatus(out, m)

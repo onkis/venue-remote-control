@@ -264,6 +264,7 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 }
 
 .view { width: 100%; height: 100%; }
+.view[hidden] { display: none; }
 
 #meters-view {
   overflow-x: hidden;
@@ -271,6 +272,259 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) 0;
 }
 #meters-canvas { display: block; }
+
+/* ---- MIX view ---- */
+
+#mix-view {
+  --strip-w: 112px;
+  --cap-h: 46px;
+  display: flex;
+  padding-bottom: env(safe-area-inset-bottom);
+}
+#mix-view[hidden] { display: none; }
+
+.bay {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  /* A sideways swipe anywhere but a fader or pan scrolls the bay. */
+  touch-action: pan-x;
+  scrollbar-width: thin;
+  scrollbar-color: var(--strip-top) var(--bay);
+}
+
+.master {
+  flex: none;
+  display: flex;
+  border-left: 2px solid var(--outline);
+  box-shadow: -6px 0 14px rgba(0, 0, 0, 0.35);
+  padding-right: env(safe-area-inset-right);
+  background: var(--master-bottom);
+}
+
+.strip {
+  flex: none;
+  width: var(--strip-w);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 6px 0;
+  background: linear-gradient(var(--strip-top), var(--strip-bottom));
+  border-right: 1px solid var(--outline);
+  --accent: var(--accent-in);
+}
+.strip.bank-start { border-left: 3px solid var(--outline); }
+.strip.kind-fx { --accent: var(--accent-fx); }
+.strip.kind-aux { --accent: var(--accent-aux); }
+.strip.kind-pq { --accent: var(--accent-pq); }
+.strip.kind-matrix { --accent: var(--accent-matrix); }
+.strip.kind-group { --accent: var(--accent-group); }
+.strip.kind-vca { --accent: var(--accent-vca); }
+.strip.kind-main { --accent: var(--accent-main); background: linear-gradient(var(--master-top), var(--master-bottom)); }
+
+.strip .db {
+  flex: none;
+  position: relative;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  background: var(--led-bg);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--led);
+  font: 600 17px var(--font-label);
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+/* A change that the console has not confirmed yet. */
+.strip.pending .db::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+
+.pan {
+  flex: none;
+  position: relative;
+  height: 22px;
+  background: var(--slot);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  touch-action: none;
+  cursor: ew-resize;
+  --pan: 0;
+}
+.pan.none { visibility: hidden; }
+.pan::before { /* centre mark */
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  bottom: 3px;
+  width: 1px;
+  background: var(--text-dim);
+}
+.pan-fill {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: calc(50% + min(0, var(--pan)) * (50% - 6px));
+  width: calc(max(var(--pan), -1 * var(--pan)) * (50% - 6px));
+  background: var(--accent);
+}
+.pan-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 8px;
+  left: calc(50% - 4px + var(--pan) * (50% - 6px));
+  background: var(--text);
+  border-radius: 2px;
+}
+.pan.held .pan-thumb { background: var(--led); }
+
+.strip button {
+  flex: none;
+  height: 32px;
+  background: var(--strip-bottom);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--text-dim);
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.1em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+/* A strip without a solo (the master) keeps the gap, so faders line up. */
+.strip button[hidden] { display: block; visibility: hidden; }
+.strip .mute[aria-pressed="true"] { background: var(--mute); color: #fff; border-color: var(--mute-bg); }
+.strip .solo[aria-pressed="true"] { background: var(--solo); color: #1c1a10; }
+.strip button.pending { outline: 2px dashed var(--warn); outline-offset: -3px; }
+
+.fader-row {
+  flex: 1;
+  min-height: 120px;
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 4px;
+}
+
+.scale { position: relative; color: var(--text-dim); font: 500 12px var(--font-label); }
+.scale span {
+  position: absolute;
+  right: 0;
+  top: calc(var(--cap-h) / 2 + (1 - var(--at)) * (100% - var(--cap-h)));
+  transform: translateY(-50%);
+  padding-right: 7px;
+}
+.scale span::after { /* tick */
+  content: "";
+  position: absolute;
+  right: 0;
+  top: 50%;
+  width: 5px;
+  height: 1px;
+  background: currentColor;
+}
+.scale .zero { color: var(--text); }
+
+.fader {
+  position: relative;
+  touch-action: none; /* a drag here moves the fader, never the page */
+  cursor: ns-resize;
+  --pos: 0;
+}
+.fader[hidden] { visibility: hidden; display: block; }
+.fader .slot {
+  position: absolute;
+  left: calc(50% - 3px);
+  width: 6px;
+  top: calc(var(--cap-h) / 2);
+  bottom: calc(var(--cap-h) / 2);
+  background: var(--slot);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+}
+.fader .cap {
+  position: absolute;
+  left: calc(50% - 20px);
+  width: 40px;
+  height: var(--cap-h);
+  bottom: calc(var(--pos) * (100% - var(--cap-h)));
+  border-radius: 4px;
+  border: 1px solid #0a0a0a;
+  background:
+    linear-gradient(transparent calc(50% - 1px), var(--accent) calc(50% - 1px), var(--accent) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(#8e9499, #4b5055 45%, #6b7075 55%, #33373b);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.55);
+}
+.fader.held .cap { border-color: var(--led); box-shadow: 0 0 0 2px rgba(120, 255, 255, 0.35), 0 3px 6px rgba(0, 0, 0, 0.55); }
+
+.strip .meter {
+  width: calc(var(--bars) * 9px + (var(--bars) - 1) * 2px);
+  height: 100%;
+  min-height: 0;
+  margin: 0 0 0 2px;
+  align-self: stretch;
+}
+
+.scribble {
+  flex: none;
+  height: 40px;
+  margin: 0 -6px;
+  padding: 2px 4px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: var(--accent);
+  color: #0d0f10;
+  font: 600 15px/1.1 var(--font-label);
+  letter-spacing: 0.04em;
+  overflow: hidden;
+}
+.scribble .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scribble .name:empty { display: none; }
+
+/* A console that cannot be changed yet: controls show, but do not move. */
+#mix-view.readonly .fader, #mix-view.readonly .pan { cursor: default; }
+#mix-view.readonly .fader .cap { filter: saturate(0.4) brightness(0.8); }
+#mix-view.readonly .strip button { cursor: default; }
+
+#fine {
+  height: 28px;
+  padding: 0 10px;
+  background: var(--strip-bottom);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--text-dim);
+  font: 600 14px var(--font-label);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+#fine[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+
+@media (max-width: 700px) {
+  #mix-view { --strip-w: 86px; --cap-h: 40px; }
+  .strip button { height: 28px; }
+}
+@media (max-height: 480px) {
+  #mix-view { --cap-h: 34px; }
+  .strip { gap: 3px; padding-top: 3px; }
+  .strip button { height: 24px; font-size: 13px; }
+  .strip .db { height: 22px; font-size: 15px; }
+  .pan { height: 18px; }
+  .scribble { height: 30px; font-size: 13px; }
+  .fader-row { min-height: 80px; }
+}
 
 /* On a narrow screen the drawer lies over the view instead of pushing it. */
 @media (max-width: 700px) {

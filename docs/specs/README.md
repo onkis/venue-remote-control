@@ -78,7 +78,7 @@ Build in order. Each spec is small and stands alone.
 | 26 | [Web server and protocol](26-web-server.md) | Walk | done (sets work in the demo only until spec 30) |
 | 27 | [Meter feed](27-meter-feed.md) | Walk | done, checked on the console |
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | built; Safari and iPad not yet checked |
-| 29 | [MIX view](29-mix-view.md) | Crawl | |
+| 29 | [MIX view](29-mix-view.md) | Crawl | built; iPad not yet checked |
 | 30 | [Console writes](30-console-writes.md) | Crawl | |
 | 31 | [Channel names](31-channel-names.md) | Crawl | |
 | 32 | [Aux sends](32-aux-sends.md) | Crawl | |
