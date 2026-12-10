@@ -493,6 +493,7 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 }
 .scribble .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scribble .name:empty { display: none; }
+.scribble .name.unconfirmed { font-style: italic; opacity: 0.6; }
 
 /* A console that cannot be changed yet: controls show, but do not move. */
 /* A strip the server will not change: shown, but not offered. */

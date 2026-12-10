@@ -102,6 +102,18 @@ func Font(version string) (*text.Font, error) {
 	return text.LoadFont(f)
 }
 
+// NameFont returns the font of the selected channel's name box. It is
+// learned from the few names in the reference screenshots, so letters
+// it has not seen read as "?".
+func NameFont(version string) (*text.Font, error) {
+	f, err := files.Open(path.Join("templates", version, "font-name.json"))
+	if err != nil {
+		return nil, fmt.Errorf("no name font for VENUE %s", version)
+	}
+	defer f.Close()
+	return text.LoadFont(f)
+}
+
 // Layout returns the strip-band geometry for a VENUE version, measured
 // in spike 20 (docs/spikes/20-mixer-report.md).
 func Layout(version string) (strip.Layout, error) {

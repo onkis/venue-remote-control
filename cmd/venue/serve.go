@@ -30,6 +30,11 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	envFile, _ := cmd.Flags().GetString("env-file")
 	typeFaders, _ := cmd.Flags().GetBool("type-faders")
 	holdFaders, _ := cmd.Flags().GetBool("hold-faders")
+	// Only serve sweeps names by itself; other commands never do.
+	noNameSweep := true
+	if cmd.Flags().Lookup("no-name-sweep") != nil {
+		noNameSweep, _ = cmd.Flags().GetBool("no-name-sweep")
+	}
 	cfg, err := config.Load(envFile)
 	if err != nil {
 		return nil, "", err
@@ -52,13 +57,16 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	if err := os.MkdirAll("var/shots", 0o755); err != nil {
 		return nil, "", err
 	}
+	// Without a name font names stay unread; everything else works.
+	nameFont, _ := assets.NameFont(cfg.Version)
 	// One line per change made to the console, and a screenshot of any
 	// that failed. The file stays open for the life of the process.
 	logFile, err := os.OpenFile("var/actions.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
 	if err != nil {
 		return nil, "", err
 	}
-	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders})
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders,
+		NameFont: nameFont, NameCache: "var/names.json", NoNameSweep: noNameSweep})
 	if err != nil {
 		logFile.Close()
 	}
@@ -186,6 +194,7 @@ func serveCmd() *cobra.Command {
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value (exact, about 0.7 s) instead of dragging the console's fader")
 	cmd.Flags().Bool("timing", false, "log where the time goes for every change a browser makes, to var/timing.jsonl and here")
 	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on a fader while values keep coming (faster; not yet proven on the console)")
+	cmd.Flags().Bool("no-name-sweep", false, "do not select each strip in turn to read its name the first time a page is shown")
 	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")
 	cmd.Flags().Uint64Var(&seed, "demo-seed", 1, "seed for the demo's meters")

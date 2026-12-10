@@ -89,6 +89,7 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 	tr.enqueue()
 	return l.Do(ctx, Command{Name: fmt.Sprintf("set %s to %s", id, requested), Key: id, Priority: Write, Run: func(t *Turn) error {
 		tr.start()
+		l.lastWrite = time.Now()
 		l.tr = tr
 		defer func() { l.tr = nil; tr.finish() }()
 		if g := l.grip; g != nil && !(g.id == id && l.holdFaders && !l.typeFaders) {

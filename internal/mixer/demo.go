@@ -149,6 +149,9 @@ func (d *Demo) Set(ctx context.Context, id string, value any) error {
 	if err != nil {
 		return err
 	}
+	if id == NamesSweep {
+		return nil // the demo's names are always known
+	}
 	if id == PageControl {
 		// The demo has every strip on every page; only the status changes.
 		d.setStatus(func(s *Status) { s.Page = v.(string) })

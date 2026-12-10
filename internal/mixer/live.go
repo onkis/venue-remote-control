@@ -10,6 +10,7 @@ import (
 
 	"github.com/mikeball/venue-remote-control/internal/screen"
 	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/mikeball/venue-remote-control/internal/text"
 	"github.com/mikeball/venue-remote-control/internal/vnc"
 )
 
@@ -32,6 +33,14 @@ type Live struct {
 	settle time.Duration
 	times  writeTimes
 	log    *screen.ActionLog
+	// Names (names.go). lastWrite is when a write last ran.
+	nameFont  *text.Font
+	nameCache string
+	autoNames bool
+	nameTimes nameTimes
+	name      nameReader
+	lastWrite time.Time
+	sweepStep func(id string) // test hook: called before each strip of a sweep
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
 	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
@@ -115,8 +124,14 @@ func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 			}
 		}
 	}
+	l.nameFont, l.nameCache, l.autoNames, l.nameTimes = opt.NameFont, opt.NameCache, !opt.NoNameSweep, defaultNameTimes
+	l.name = nameReader{readAt: map[string]time.Time{}, names: map[string]string{}, swept: map[string]bool{}}
+	cached := l.loadNames() // before the Hub's goroutine starts
 	opt.OnFrame = l.onFrame
 	l.Hub = New(src, ScreenConsole{Layout: layout}, opt)
+	for _, id := range cached {
+		l.Hub.set(id+".name", l.name.names[id], FromCache)
+	}
 	return l, nil
 }
 
@@ -157,6 +172,13 @@ func (l *Live) MeterPages() map[string][]string {
 // Set changes one control on the console and returns once the screen
 // shows it.
 func (l *Live) Set(ctx context.Context, id string, value any) error {
+	if id == NamesSweep {
+		if value != true {
+			return fmt.Errorf("%s: want true", id)
+		}
+		go l.SweepNames(context.Background()) // long; Status reports progress
+		return nil
+	}
 	if id != PageControl {
 		return l.set(ctx, id, value)
 	}
@@ -250,6 +272,8 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 		t.Set(id+".mute", s.Mute, FromConsole)
 		t.Set(id+".solo", s.Solo, FromConsole)
 	}
+	l.readName(t, page, img)
+	l.autoSweep(page)
 	l.publishFrame(f)
 }
 

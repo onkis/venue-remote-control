@@ -280,6 +280,9 @@ export class MixView {
       }
       case "name":
         parts.name.textContent = has ? v : "";
+        // A name from the last run, not yet read again from the console.
+        parts.name.classList.toggle("unconfirmed", has && store.unconfirmed(id));
+        parts.name.title = has && store.unconfirmed(id) ? "From the last run; not yet read from the console" : "";
         break;
     }
     const waiting = ["fader", "pan", "mute", "solo"].some((p) => store.pending(parts.strip + "." + p));

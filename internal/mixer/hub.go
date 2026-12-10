@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/mikeball/venue-remote-control/internal/text"
 )
 
 // Session is what the Hub needs from a console connection. *vnc.Client
@@ -124,6 +125,13 @@ type Options struct {
 	// panel's box: exact, but about 0.7 s a write. The default drags the
 	// panel's large fader: faster, and good to a pixel of its travel.
 	TypeFaders bool
+	// NameFont reads the selected strip's name box; nil leaves names
+	// unread. NameCache is the file names are kept in between runs, or
+	// "". NoNameSweep stops Live sweeping the names of a page the first
+	// time it sees it.
+	NameFont    *text.Font
+	NameCache   string
+	NoNameSweep bool
 	// HoldFaders keeps the mouse button down on a dragged fader between
 	// writes, so each further value is a single pointer move. The
 	// button is released when another control is written, the page is

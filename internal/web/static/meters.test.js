@@ -327,6 +327,14 @@ tests.push(
     h.store.writable = ["in", "fx"];
     eq(h.store.canWrite("in.6.mute"), true, "group writable");
   }],
+  ["a name kept from the last run is unconfirmed until the console gives it", () => {
+    const h = harness();
+    h.store.change({ id: "in.6.name", value: "Hat", from: "cache" });
+    eq([h.store.value("in.6.name"), h.store.unconfirmed("in.6.name")], ["Hat", true], "from the cache");
+    h.store.change({ id: "in.6.name", value: "Hat", from: "console" });
+    eq(h.store.unconfirmed("in.6.name"), false, "read from the console");
+    eq(h.store.unconfirmed("in.9.name"), false, "unknown control");
+  }],
   ["with the server gone, changes do not stick", () => {
     const h = harness();
     h.up = false;

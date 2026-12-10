@@ -14,6 +14,9 @@ const (
 	FromConsole Origin = "console"
 	// FromClient marks a value a client asked for and the Hub wrote.
 	FromClient Origin = "client"
+	// FromCache marks a value kept from an earlier run and not yet
+	// read from the console in this one.
+	FromCache Origin = "cache"
 )
 
 // Control is the last known value of one console control.
@@ -38,6 +41,10 @@ type Status struct {
 	ConnectedAt time.Time `json:"connected_at"`
 	// Page is the console page on screen, or "" if unknown.
 	Page string `json:"page"`
+	// NamesDone and NamesTotal report a sweep of strip names in
+	// progress; both are zero when none is.
+	NamesDone  int `json:"names_done,omitempty"`
+	NamesTotal int `json:"names_total,omitempty"`
 	// Error is the most recent connection or restore problem.
 	Error string `json:"error,omitempty"`
 }

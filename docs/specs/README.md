@@ -80,7 +80,7 @@ Build in order. Each spec is small and stands alone.
 | 28 | [UI shell and METERS view](28-ui-shell-meters.md) | Crawl | built; Safari and iPad not yet checked |
 | 29 | [MIX view](29-mix-view.md) | Crawl | built; iPad not yet checked |
 | 30 | [Console writes](30-console-writes.md) | Crawl | built; console runs passed (mute 0.2 s, fader by drag 0.27 s); pan not built |
-| 31 | [Channel names](31-channel-names.md) | Crawl | |
+| 31 | [Channel names](31-channel-names.md) | Crawl | built offline; font incomplete; nothing run on the console |
 | 32 | [Aux sends](32-aux-sends.md) | Crawl | |
 | 33 | [Snapshots](33-snapshots.md) | Crawl | |
 | 34 | [Numeric reader and GAIN view](34-numeric-gain.md) | Run | |

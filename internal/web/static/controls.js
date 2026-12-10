@@ -62,11 +62,12 @@ export class ControlStore {
   }
 
   // change takes one control from a "state" or "change" message.
-  change({ id, value, approx = false }) {
+  change({ id, value, approx = false, from = "" }) {
     const c = this.entry(id);
-    if (c.server === value && c.approx === approx) return;
+    if (c.server === value && c.approx === approx && c.from === from) return;
     c.server = value;
     c.approx = approx;
+    c.from = from;
     this.onchange(id);
   }
 
@@ -120,6 +121,12 @@ export class ControlStore {
   approx(id) {
     const c = this.controls.get(id);
     return !!c && c.approx && !c.held && !this.pending(id);
+  }
+
+  // unconfirmed reports whether the value was kept from an earlier run
+  // and has not been read from the console in this one.
+  unconfirmed(id) {
+    return this.controls.get(id)?.from === "cache";
   }
 
   // canWrite reports whether the server will take a change to id.

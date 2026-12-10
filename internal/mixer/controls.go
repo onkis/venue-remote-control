@@ -132,6 +132,12 @@ var ErrReadOnly = errors.New("control is read-only")
 // the form State stores: a float64 or a bool. Fader values below
 // FaderMin become FaderOff.
 func CheckValue(id string, value any) (any, error) {
+	if id == NamesSweep {
+		if value != true {
+			return nil, fmt.Errorf("%s: want true", id)
+		}
+		return true, nil
+	}
 	if id == PageControl {
 		if value != PageInputs && value != PageOutputs {
 			return nil, fmt.Errorf("%s: want %q or %q, got %v", id, PageInputs, PageOutputs, value)

@@ -64,3 +64,9 @@ The hold is 1 s by default (`web.DefaultEchoHold`). Spike 20 gave no direct numb
 - Test: a client that stops reading is disconnected and the mixer keeps running.
 - Tests: echo hold; superseded ack; `state` resent after a reconnect; clean close on shutdown; cross-origin refused.
 - `venue serve --demo` ran locally: the page was served and a WebSocket upgrade succeeded. **The test page has not been opened in a browser.**
+
+## Added by spec 31
+
+- Client `set` with id `names.sweep`, value `true`: starts a sweep of strip names on the page showing. Acked at once.
+- `status` gains `names_done` and `names_total` while a sweep runs.
+- A control's `from` can be `cache`: a value kept from an earlier run and not yet read from the console.

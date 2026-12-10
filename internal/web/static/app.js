@@ -168,6 +168,14 @@ function say(text) {
   renderStatus();
 }
 
+// ---- Names ----
+
+let namesSeq = 0;
+$("read-names").addEventListener("click", () => {
+  namesSeq = store.nextSeq();
+  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+});
+
 // ---- Status: light, badge, banner ----
 
 function renderStatus() {
@@ -196,7 +204,11 @@ function renderStatus() {
 
   // The switch already shows Inputs and Outputs; name any other page.
   const page = up && status.console?.connected ? status.console.page : "";
-  $("page").textContent = page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
+  const sweeping = up && status.console?.names_total > 0;
+  $("page").textContent = sweeping
+    ? `Reading names ${status.console.names_done}/${status.console.names_total}`
+    : page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
+  $("read-names").disabled = !up || !!stale || sweeping || store.readOnly;
   renderPages();
   mix.setPage(page);
   renderBanks();
@@ -214,6 +226,7 @@ function renderHello(m) {
   badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Faders, mutes and solos change the console." : "");
   store.readOnly = !!m.read_only;
   store.writable = m.writable || null;
+  $("names-box").hidden = !!m.demo; // the demo's names are always known
   mix.lockChanged();
 }
 
@@ -256,6 +269,8 @@ control = connect("/ws", {
           pagePending = "";
           if (m.type === "error") say("The console page did not change: " + m.message);
           else renderPages();
+        } else if (m.seq === namesSeq && m.id === "names.sweep") {
+          if (m.type === "error") say("Names were not read: " + m.message);
         } else if (!store.reply(m) && m.type === "error" && !m.id) {
           say(m.message);
         }

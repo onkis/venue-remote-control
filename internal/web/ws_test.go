@@ -649,3 +649,21 @@ func TestTimingReportsEachSet(t *testing.T) {
 		t.Fatal("no timing entry")
 	}
 }
+
+func TestStatusCarriesNameSweepProgressAndSweepCanBeAsked(t *testing.T) {
+	f := newFake()
+	_, hs := serve(t, f, Options{})
+	c := dial(t, hs)
+	c.greet()
+	data, _ := json.Marshal(map[string]any{"type": "set", "seq": 3, "id": mixer.NamesSweep, "value": true})
+	if err := c.conn.Write(bg, websocket.MessageText, data); err != nil {
+		t.Fatal(err)
+	}
+	if m := c.until("the ack", func(m msg) bool { return m.Seq == 3 }); m.Type != "ack" {
+		t.Errorf("reply = %+v", m)
+	}
+	body, _ := json.Marshal(statusBody{Status: mixer.Status{Connected: true, Page: mixer.PageInputs, NamesDone: 12, NamesTotal: 46}})
+	if !strings.Contains(string(body), `"names_done":12`) || !strings.Contains(string(body), `"names_total":46`) {
+		t.Errorf("status = %s", body)
+	}
+}

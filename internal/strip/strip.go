@@ -70,6 +70,9 @@ type Panel struct {
 	// FaderBoxEdge is a point on the box's left border: black when the
 	// box is closed, white while it is open for typing.
 	FaderBoxEdge [2]int `json:"fader_box_edge"`
+	// NameBox is the region [x0, y0, x1, y1] holding the selected
+	// strip's name, on both strip pages.
+	NameBox [4]int `json:"name_box"`
 	// Fader is the panel's large fader, which follows the pointer pixel
 	// for pixel when dragged.
 	Fader PanelFader `json:"fader"`
@@ -110,6 +113,11 @@ func (f PanelFader) DB(row int) float64 { return Band{Taper: f.Taper, InfRow: f.
 
 // Row converts a level to the nearest cap row of the large fader.
 func (f PanelFader) Row(db float64) int { return Band{Taper: f.Taper, InfRow: f.InfRow}.Row(db) }
+
+// NameRect is NameBox as a rectangle; empty if the layout has none.
+func (p Panel) NameRect() image.Rectangle {
+	return image.Rect(p.NameBox[0], p.NameBox[1], p.NameBox[2], p.NameBox[3])
+}
 
 // FaderBoxState reads the fader value box.
 type FaderBoxState int
