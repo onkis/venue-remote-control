@@ -355,6 +355,31 @@ connect("/ws/meters", {
   },
 });
 
+// ---- No zooming ----
+
+// A mixer zoomed in by accident hides faders. Safari on iPad ignores
+// the viewport tag's user-scalable=no, so its pinch gesture is refused
+// here, as is any two-finger move that is not on a fader or pan (two
+// faders at once must still work) and Ctrl-wheel on a desktop trackpad.
+for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+  },
+  { passive: false },
+);
+document.addEventListener("dblclick", (e) => e.preventDefault());
+document.addEventListener(
+  "wheel",
+  (e) => {
+    if (e.ctrlKey) e.preventDefault();
+  },
+  { passive: false },
+);
+
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") active().start();
   else for (const v of views) v.view.stop();

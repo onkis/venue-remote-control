@@ -68,6 +68,11 @@
 
 * { box-sizing: border-box; }
 
+/* No zooming: Safari on iPad ignores the viewport's user-scalable=no,
+   so pinch and double-tap zoom are also refused here and in app.js.
+   Scrolling by one finger still works where a child allows it. */
+html { touch-action: pan-x pan-y; -webkit-text-size-adjust: 100%; }
+
 html, body {
   height: 100%;
   margin: 0;
