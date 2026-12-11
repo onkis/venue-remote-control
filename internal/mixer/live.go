@@ -42,6 +42,10 @@ type Live struct {
 	lastWrite time.Time
 	sweepStep func(id string) // test hook: called before each strip of a sweep
 	onName    func(id, name string, box *image.RGBA)
+	// Aux sends (sends.go). Owner goroutine only.
+	valueFont *text.Font
+	sendCache string
+	send      sendReader
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
 	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
@@ -128,11 +132,18 @@ func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 	l.nameFont, l.nameCache, l.autoNames, l.nameTimes = opt.NameFont, opt.NameCache, !opt.NoNameSweep, defaultNameTimes
 	l.onName = opt.OnName
 	l.name = nameReader{readAt: map[string]time.Time{}, names: map[string]string{}, swept: map[string]bool{}}
+	l.valueFont, l.sendCache = opt.ValueFont, opt.SendCache
+	l.send = sendReader{readAt: map[string]time.Time{}, exact: map[string]float64{}, saved: map[string]savedSend{}, times: defaultSendTimes}
 	cached := l.loadNames() // before the Hub's goroutine starts
+	cachedSends := l.loadSends()
 	opt.OnFrame = l.onFrame
 	l.Hub = New(src, ScreenConsole{Layout: layout}, opt)
 	for _, id := range cached {
 		l.Hub.set(id+".name", l.name.names[id], FromCache)
+	}
+	for _, id := range cachedSends {
+		c := l.send.saved[id]
+		l.Hub.put(id, c.Value, FromCache, c.Approx)
 	}
 	return l, nil
 }
@@ -275,6 +286,7 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 		t.Set(id+".solo", s.Solo, FromConsole)
 	}
 	l.readName(t, page, img)
+	l.readSends(t, page, img)
 	l.autoSweep(page)
 	l.publishFrame(f)
 }

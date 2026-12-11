@@ -142,14 +142,14 @@ func (b *board) publish(ev Event) {
 func (b *board) set(id string, value any, from Origin) { b.put(id, value, from, false) }
 
 // put records a control's value and publishes it if the value, or
-// whether it is approximate, changed.
+// whether it is approximate, changed, or a cached value was confirmed.
 func (b *board) put(id string, value any, from Origin, approx bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	old, ok := b.state.Controls[id]
 	c := Control{ID: id, Value: value, At: time.Now(), From: from, Approx: approx}
 	b.state.Controls[id] = c
-	if !ok || old.Value != value || old.Approx != approx {
+	if !ok || old.Value != value || old.Approx != approx || (old.From == FromCache && from != FromCache) {
 		b.publish(Event{Changes: []Control{c}})
 	}
 }

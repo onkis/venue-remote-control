@@ -126,6 +126,16 @@ func (d *Demo) seed() {
 		// A spread of fader positions, and the spare channels muted.
 		fader := float64(-(i*7)%13) - 2
 		add("in", i, name, fader, i >= 33 && i <= 35, true)
+		// Aux sends: a varied but repeatable spread, a few of them on.
+		for a := 1; a <= Auxes; a++ {
+			level, on := FaderOff, (i*5+a*3)%7 == 0
+			if (i+a*2)%3 != 0 {
+				level = math.Round(float64(-((i*3+a*11)%40))*10+60) / 10
+			}
+			d.set(SendID(i, a, "level"), level, FromConsole)
+			d.set(SendID(i, a, "on"), on && level > FaderOff, FromConsole)
+			d.set(SendID(i, a, "pre"), a >= 9 && a <= 14 && i%4 == 0, FromConsole)
+		}
 	}
 	for i, name := range demoFX {
 		add("fx", i+1, name, -6, false, true)

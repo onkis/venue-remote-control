@@ -353,7 +353,11 @@ func TestLiveWaitsForANewPageToSettle(t *testing.T) {
 	if err := l.Set(bg, PageControl, PageOutputs); err != nil {
 		t.Fatal(err)
 	}
+	// A frame of the old page may still be on its way when Set returns.
 	f := nextFrame(t, frames)
+	for f.Page == PageInputs {
+		f = nextFrame(t, frames)
+	}
 	if waited := time.Since(start); f.Page != PageOutputs || waited < pageSettle {
 		t.Errorf("first frame for %q after %v; want outputs, no sooner than %v", f.Page, waited, pageSettle)
 	}

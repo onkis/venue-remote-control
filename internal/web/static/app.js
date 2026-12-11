@@ -30,10 +30,20 @@ const bridge = new MeterBridge($("meters-canvas"), $("meters-view"), levels);
 const mix = new MixView($("mix-view"), store, levels);
 
 // Views in tab order. A view gets a tab when its spec is built.
+// AUX SENDS is the MIX view with one aux's sends on the channel faders.
 const views = [
-  { id: "mix", label: "MIX", view: mix },
-  { id: "meters", label: "METERS", view: bridge },
+  { id: "mix", label: "MIX", view: mix, el: "mix-view" },
+  { id: "sends", label: "AUX SENDS", view: mix, el: "mix-view" },
+  { id: "meters", label: "METERS", view: bridge, el: "meters-view" },
 ];
+let aux = Number(localStorage.getItem("aux")) || 1; // the aux AUX SENDS last showed
+mix.onaux = (n) => {
+  aux = n;
+  localStorage.setItem("aux", String(n));
+};
+let demo = false;
+let sendsAsked = false; // a sweep for sends is asked for once
+let sendsPaged = false; // the Inputs page was asked for on this visit to AUX SENDS
 let current = views.some((v) => "#" + v.id === location.hash) ? location.hash.slice(1) : "mix";
 const active = () => views.find((v) => v.id === current).view;
 
@@ -54,11 +64,18 @@ function show(id) {
     if (b.dataset.view === id) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
+  const shown = views.find((v) => v.id === id);
   for (const v of views) {
-    $(v.id + "-view").hidden = v.id !== id;
-    if (v.id !== id) v.view.stop();
+    if (v.view !== shown.view) v.view.stop();
+    $(v.el).hidden = v.el !== shown.el;
   }
-  $("fine").hidden = id !== "mix";
+  if (shown.view === mix) {
+    const have = mix.auxes();
+    mix.setAux(id === "sends" ? (have.includes(aux) || !have.length ? aux : have[0]) : 0);
+  }
+  $("fine").hidden = shown.view !== mix;
+  sendsPaged = false;
+  if (id === "sends") wantSends();
   active().relayout?.();
   active().start();
   renderBanks();
@@ -168,6 +185,32 @@ function say(text) {
   renderStatus();
 }
 
+// ---- Aux sends ----
+
+// The console shows a channel's sends only on its Inputs page, with
+// that channel selected. Opening AUX SENDS shows that page and, if no
+// send has been read yet, asks once for the sweep that reads them all.
+function wantSends() {
+  if (current !== "sends" || demo || !status.controlUp || !status.console?.connected) return;
+  if (status.console.page !== "inputs") {
+    // Once per visit: the operator, or a write to the aux master on the
+    // Outputs page, may move the console away again.
+    if (!pagePending && !sendsPaged) {
+      sendsPaged = true;
+      pagePending = "inputs";
+      pageSeq = store.nextSeq();
+      if (!control.send({ type: "set", seq: pageSeq, id: "console.page", value: "inputs" })) pagePending = "";
+      renderPages();
+    }
+    return;
+  }
+  if (sendsAsked || store.readOnly || status.console.names_total > 0) return;
+  sendsAsked = true;
+  if (store.ids().some((id) => id.includes(".send."))) return;
+  namesSeq = store.nextSeq();
+  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+}
+
 // ---- Names ----
 
 let namesSeq = 0;
@@ -206,10 +249,11 @@ function renderStatus() {
   const page = up && status.console?.connected ? status.console.page : "";
   const sweeping = up && status.console?.names_total > 0;
   $("page").textContent = sweeping
-    ? `Reading names ${status.console.names_done}/${status.console.names_total}`
+    ? `Reading ${current === "sends" ? "sends" : "names"} ${status.console.names_done}/${status.console.names_total}`
     : page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
   $("read-names").disabled = !up || !!stale || sweeping || store.readOnly;
   renderPages();
+  wantSends();
   mix.setPage(page);
   renderBanks();
   levels.setStale(!up || !!stale);
@@ -224,6 +268,7 @@ function renderHello(m) {
   badge.textContent = m.demo ? "DEMO" : m.read_only ? "LIVE · READ ONLY" : "LIVE";
   badge.classList.toggle("readonly", !m.demo && !!m.read_only);
   badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Faders, mutes and solos change the console." : "");
+  demo = !!m.demo;
   store.readOnly = !!m.read_only;
   store.writable = m.writable || null;
   $("names-box").hidden = !!m.demo; // the demo's names are always known
@@ -253,6 +298,7 @@ control = connect("/ws", {
         status.console = m.status;
         store.load(m.controls);
         mix.rebuild();
+        if (current === "sends") show(current); // the auxes are known now
         bridge.regroup();
         renderStatus();
         break;

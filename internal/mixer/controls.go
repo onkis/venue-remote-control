@@ -71,6 +71,35 @@ const (
 // Groups maps each strip group to how many strips it can have.
 var Groups = map[string]int{"in": 48, "fx": 8, "aux": 16, "pq": 8, "matrix": 8, "group": 8, "vca": 8, "main": 0}
 
+// Auxes is how many aux sends an input channel has.
+const Auxes = 16
+
+// SendID builds the id of one part of a channel's send to an aux, such
+// as "in.6.send.3.level". The parts are "level" (dB, as a fader), "on"
+// and "pre" (bools).
+func SendID(ch, aux int, part string) string {
+	return "in." + strconv.Itoa(ch) + ".send." + strconv.Itoa(aux) + "." + part
+}
+
+// ParseSend splits a send control id. ok is false for any other id.
+func ParseSend(id string) (ch, aux int, part string, ok bool) {
+	p := strings.Split(id, ".")
+	if len(p) != 5 || p[0] != "in" || p[2] != "send" {
+		return 0, 0, "", false
+	}
+	ch, err1 := strconv.Atoi(p[1])
+	aux, err2 := strconv.Atoi(p[3])
+	if err1 != nil || err2 != nil || ch < 1 || ch > Groups["in"] || aux < 1 || aux > Auxes ||
+		strconv.Itoa(ch) != p[1] || strconv.Itoa(aux) != p[3] {
+		return 0, 0, "", false
+	}
+	switch p[4] {
+	case "level", "on", "pre":
+		return ch, aux, p[4], true
+	}
+	return 0, 0, "", false
+}
+
 // PageControl is the control for the console page on screen. Its value
 // is PageInputs or PageOutputs. Setting it changes what the operator at
 // the console sees.
@@ -144,9 +173,17 @@ func CheckValue(id string, value any) (any, error) {
 		}
 		return value, nil
 	}
-	_, _, param, err := ParseID(id)
-	if err != nil {
-		return nil, err
+	_, _, param, ok := ParseSend(id)
+	switch {
+	case ok && param == "level":
+		param = "fader" // the same range and rounding
+	case ok:
+		param = "mute" // a bool
+	default:
+		var err error
+		if _, _, param, err = ParseID(id); err != nil {
+			return nil, err
+		}
 	}
 	switch param {
 	case "name":

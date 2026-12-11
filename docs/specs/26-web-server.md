@@ -68,5 +68,6 @@ The hold is 1 s by default (`web.DefaultEchoHold`). Spike 20 gave no direct numb
 ## Added by spec 31
 
 - Client `set` with id `names.sweep`, value `true`: starts a sweep of strip names on the page showing. Acked at once.
+- Aux send controls (spec 32) have five-part ids: `in.<ch>.send.<aux>.level` (dB, like a fader), `.on` and `.pre` (bools). They are set like any other control. The names sweep reads them too.
 - `status` gains `names_done` and `names_total` while a sweep runs.
 - A control's `from` can be `cache`: a value kept from an earlier run and not yet read from the console.

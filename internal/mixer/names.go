@@ -186,10 +186,17 @@ func (l *Live) sweepNames(ctx context.Context, only func(id string) bool) error 
 			start := time.Now()
 			if r.sel == id && r.done {
 				r.readAt[id] = start // already selected and read
+				if !l.send.readAt[id].IsZero() {
+					l.send.readAt[id] = start
+				}
 			} else if err := t.Select(n); err != nil {
 				return err
 			}
-			for r.readAt[id].Before(start) && time.Since(start) < l.nameTimes.wait && l.lastPage == page {
+			// An input channel's aux sends are read from the same panel.
+			unread := func() bool {
+				return r.readAt[id].Before(start) || (l.readsSends(id) && l.send.readAt[id].Before(start))
+			}
+			for unread() && time.Since(start) < l.nameTimes.wait && l.lastPage == page {
 				// Yield runs waiting writes and one poll, which reads
 				// the name box when it has settled.
 				if err := t.Yield(); err != nil {

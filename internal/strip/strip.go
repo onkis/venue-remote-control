@@ -76,6 +76,8 @@ type Panel struct {
 	// Fader is the panel's large fader, which follows the pointer pixel
 	// for pixel when dragged.
 	Fader PanelFader `json:"fader"`
+	// Sends is the Aux Sends block of an input channel's panel.
+	Sends Sends `json:"sends"`
 }
 
 // PanelFader locates the selected channel's large fader.

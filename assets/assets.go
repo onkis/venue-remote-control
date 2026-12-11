@@ -114,6 +114,17 @@ func NameFont(version string) (*text.Font, error) {
 	return text.LoadFont(f)
 }
 
+// ValueFont returns the font of the level an aux send's name field
+// shows while its knob is held.
+func ValueFont(version string) (*text.Font, error) {
+	f, err := files.Open(path.Join("templates", version, "font-value.json"))
+	if err != nil {
+		return nil, fmt.Errorf("no value font for VENUE %s", version)
+	}
+	defer f.Close()
+	return text.LoadFont(f)
+}
+
 // Layout returns the strip-band geometry for a VENUE version, measured
 // in spike 20 (docs/spikes/20-mixer-report.md).
 func Layout(version string) (strip.Layout, error) {

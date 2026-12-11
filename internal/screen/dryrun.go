@@ -25,8 +25,9 @@ type DryRun struct {
 	ignore     int         // clicks still to ignore
 	actions    []Action
 
-	heldMoves bool // see AdvanceOnHeldMove
-	down      bool // the button is held by PointerDown
+	downAdvances bool
+	heldMoves    bool // see AdvanceOnHeldMove
+	down         bool // the button is held by PointerDown
 
 	polled   bool
 	polledAt int
@@ -113,11 +114,22 @@ func (d *DryRun) AdvanceOnHeldMove() {
 	d.heldMoves = true
 }
 
+// AdvanceOnDown makes pressing the button move to the next screenshot,
+// for controls that change what they show while held.
+func (d *DryRun) AdvanceOnDown() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.downAdvances = true
+}
+
 func (d *DryRun) PointerDown(p image.Point) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.down = true
 	d.actions = append(d.actions, Action{Kind: "down", At: p})
+	if d.downAdvances {
+		d.advance()
+	}
 	return nil
 }
 

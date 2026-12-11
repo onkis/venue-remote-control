@@ -81,7 +81,7 @@ Build in order. Each spec is small and stands alone.
 | 29 | [MIX view](29-mix-view.md) | Crawl | built; iPad not yet checked |
 | 30 | [Console writes](30-console-writes.md) | Crawl | built; console runs passed (mute 0.2 s, fader by drag 0.27 s); pan not built |
 | 31 | [Channel names](31-channel-names.md) | Crawl | built; both pages' names read correctly on the console 10 Dec 2026; cache is not per show yet |
-| 32 | [Aux sends](32-aux-sends.md) | Crawl | |
+| 32 | [Aux sends](32-aux-sends.md) | Crawl | built; sends set and read on the console (channel 25) 10 Dec 2026; surface check with Mike still owed |
 | 33 | [Snapshots](33-snapshots.md) | Crawl | |
 | 34 | [Numeric reader and GAIN view](34-numeric-gain.md) | Run | |
 | 35 | [Channel EDIT view](35-edit-view.md) | Run | |

@@ -59,30 +59,42 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 	if err != nil {
 		return err
 	}
-	group, num, param, err := ParseID(id)
-	if err != nil {
-		return err
-	}
-	loc, ok := l.where[StripID(group, num)]
-	if !ok {
-		return fmt.Errorf("%s: changing this strip is not built yet: %w", id, ErrNoWrites)
-	}
-	before, known := l.get(id)
 	var run func(t *Turn) (reached string, err error)
-	switch param {
-	case "mute", "solo":
-		run = func(t *Turn) (string, error) { return l.setCell(t, id, loc, param, v.(bool)) }
-	case "fader":
-		run = func(t *Turn) (string, error) {
-			if l.typeFaders {
-				return l.setFader(t, id, loc, v.(float64), before, known)
-			}
-			return l.dragFader(t, id, loc, v.(float64), before, known)
+	if ch, aux, part, ok := ParseSend(id); ok {
+		loc, ok := l.where[StripID("in", ch)]
+		if !ok || l.layout.Panel.Sends.Count < aux {
+			return fmt.Errorf("%s: this console layout has no such send: %w", id, ErrNoWrites)
 		}
-	default:
-		// Pan needs its box found and its typing format measured on the
-		// console first: text the console cannot parse resets a control.
-		return fmt.Errorf("%s: changing %s is not built yet: %w", id, param, ErrNoWrites)
+		if part == "level" {
+			run = func(t *Turn) (string, error) { return l.setSendLevel(t, id, loc, ch, aux, v.(float64)) }
+		} else {
+			run = func(t *Turn) (string, error) { return l.setSendSwitch(t, id, loc, ch, aux, part, v.(bool)) }
+		}
+	} else {
+		group, num, param, err := ParseID(id)
+		if err != nil {
+			return err
+		}
+		loc, ok := l.where[StripID(group, num)]
+		if !ok {
+			return fmt.Errorf("%s: changing this strip is not built yet: %w", id, ErrNoWrites)
+		}
+		before, known := l.get(id)
+		switch param {
+		case "mute", "solo":
+			run = func(t *Turn) (string, error) { return l.setCell(t, id, loc, param, v.(bool)) }
+		case "fader":
+			run = func(t *Turn) (string, error) {
+				if l.typeFaders {
+					return l.setFader(t, id, loc, v.(float64), before, known)
+				}
+				return l.dragFader(t, id, loc, v.(float64), before, known)
+			}
+		default:
+			// Pan needs its box found and its typing format measured on the
+			// console first: text the console cannot parse resets a control.
+			return fmt.Errorf("%s: changing %s is not built yet: %w", id, param, ErrNoWrites)
+		}
 	}
 	requested := fmt.Sprint(v)
 	tr := traceFrom(ctx)

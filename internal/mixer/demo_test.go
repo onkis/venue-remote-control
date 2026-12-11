@@ -332,7 +332,12 @@ func TestDemoShowContents(t *testing.T) {
 		t.Error("a demo should never be stale")
 	}
 	count := map[string]int{}
+	sends := 0
 	for id, c := range st.Controls {
+		if _, _, _, ok := ParseSend(id); ok {
+			sends++
+			continue
+		}
 		g, _, p, err := ParseID(id)
 		if err != nil {
 			t.Errorf("state holds an id that does not parse: %q", id)
@@ -343,6 +348,9 @@ func TestDemoShowContents(t *testing.T) {
 				t.Errorf("%s is empty", id)
 			}
 		}
+	}
+	if sends != 38*Auxes*3 {
+		t.Errorf("%d send controls, want level, on and pre for 38 channels and %d auxes", sends, Auxes)
 	}
 	want := map[string]int{"in": 38, "fx": 8, "aux": 16, "group": 8, "vca": 8, "main": 1}
 	for g, n := range want {
@@ -449,5 +457,17 @@ func TestDemoSetGivesUpWhenTheCallerDoes(t *testing.T) {
 	time.Sleep(200 * time.Millisecond)
 	if got := d.State().Controls["in.2.mute"].Value; got != before {
 		t.Error("a write whose caller gave up was applied anyway")
+	}
+}
+
+func TestDemoSetsASend(t *testing.T) {
+	d := newDemo(t, DemoOptions{Latency: time.Millisecond})
+	for id, v := range map[string]any{"in.6.send.3.level": -12.5, "in.6.send.3.on": true, "in.6.send.3.pre": true} {
+		if err := d.Set(bg, id, v); err != nil {
+			t.Fatal(err)
+		}
+		if got := d.State().Controls[id].Value; got != v {
+			t.Errorf("%s = %v, want %v", id, got, v)
+		}
 	}
 }

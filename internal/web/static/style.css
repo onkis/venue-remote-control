@@ -278,10 +278,53 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 #mix-view {
   --strip-w: 112px;
   --cap-h: 46px;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-rows: auto minmax(0, 1fr);
   padding-bottom: env(safe-area-inset-bottom);
 }
 #mix-view[hidden] { display: none; }
+#mix-view > .bay, #mix-view > .master { grid-row: 2; }
+
+/* AUX SENDS: the aux picker, and the purple wash over the channel strips. */
+.aux-picker {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 4px;
+  padding: 6px;
+  overflow-x: auto;
+  touch-action: pan-x;
+  scrollbar-width: none;
+  background: var(--navbar);
+  border-bottom: 1px solid var(--outline);
+}
+.aux-picker[hidden] { display: none; }
+.aux-picker button {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-height: 40px;
+  padding: 0 10px;
+  background: linear-gradient(var(--strip-top), var(--strip-bottom));
+  border: 1px solid var(--outline);
+  border-bottom: 3px solid var(--accent-aux);
+  border-radius: 3px;
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.aux-picker button .num { color: var(--text-dim); }
+.aux-picker button[aria-pressed="true"] { background: var(--accent-aux); color: #fff; }
+.aux-picker button[aria-pressed="true"] .num { color: #e6d8f2; }
+#mix-view.sends .bay .strip {
+  background-image: linear-gradient(rgba(146, 93, 184, 0.08), rgba(146, 93, 184, 0.08)), linear-gradient(var(--strip-top), var(--strip-bottom));
+  --accent: var(--accent-aux);
+}
+#mix-view.sends .bay .strip .mute[aria-pressed="true"] { background: var(--meter-green); color: #0c1a0e; border-color: #2c5a33; }
+#mix-view.sends .bay .strip .solo[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+.strip .db.unconfirmed { font-style: italic; opacity: 0.6; }
 
 .bay {
   flex: 1;

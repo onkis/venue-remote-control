@@ -38,15 +38,29 @@ export function sortStrips(ids) {
     });
 }
 
+// sendOf splits a send control id: "in.6.send.3.level" ->
+// { strip: "in.6", aux: 3, part: "level" }, or null for any other id.
+export function sendOf(id) {
+  const m = /^(in\.\d+)\.send\.(\d+)\.(level|on|pre)$/.exec(id);
+  return m ? { strip: m[1], aux: Number(m[2]), part: m[3] } : null;
+}
+
+// In AUX SENDS a channel strip's fader, MUTE and SOLO stand for the
+// send's level, ON and PRE.
+const sendPart = { fader: "level", mute: "on", solo: "pre" };
+const partParam = { level: "fader", on: "mute", pre: "solo" };
+
 export class MixView {
   constructor(root, store, levels) {
     this.root = root;
     this.bay = root.querySelector(".bay");
+    this.picker = root.querySelector(".aux-picker");
     this.masterBox = root.querySelector(".master");
     this.store = store;
     this.levels = levels;
     this.fine = false;
     this.page = ""; // the console page; "" shows every strip
+    this.aux = 0; // AUX SENDS: the aux whose sends the faders show; 0 is the plain mix
     this.strips = new Map(); // strip id -> parts
     this.order = [];
     this.groups = [];
@@ -73,6 +87,58 @@ export class MixView {
     this.bay.scrollLeft = 0;
   }
 
+  // setAux switches between the mix (0) and sends on faders for one aux.
+  setAux(aux) {
+    if (aux === this.aux) return;
+    this.aux = aux;
+    this.root.classList.toggle("sends", aux > 0);
+    this.key = "";
+    this.rebuild();
+    this.renderPicker();
+  }
+
+  // auxes lists the auxes known, by number: from the aux strips (read
+  // on the console's Outputs page, or named in an earlier run) and from
+  // the sends read so far. Before any is known it is all sixteen.
+  auxes() {
+    const seen = new Set();
+    for (const id of this.store.ids()) {
+      const m = /^aux\.(\d+)\.(fader|name)$/.exec(id) ?? /^in\.\d+\.send\.(\d+)\.level$/.exec(id);
+      if (m) seen.add(Number(m[1]));
+    }
+    if (!seen.size) return Array.from({ length: 16 }, (_, i) => i + 1);
+    return [...seen].sort((a, b) => a - b);
+  }
+
+  // renderPicker draws the row of aux buttons shown in AUX SENDS.
+  renderPicker() {
+    if (!this.picker) return;
+    this.picker.hidden = !this.aux;
+    this.picker.textContent = "";
+    if (!this.aux) return;
+    for (const n of this.auxes()) {
+      const b = el("button");
+      b.type = "button";
+      b.append(el("span", "num", String(n)), el("span", "name", this.store.value(`aux.${n}.name`) ?? ""));
+      b.setAttribute("aria-pressed", String(n === this.aux));
+      b.onclick = () => {
+        this.setAux(n);
+        this.onaux?.(n);
+      };
+      this.picker.append(b);
+    }
+  }
+
+  // cid is the control behind one part of a strip in the current mode,
+  // or "" if the strip has no such part now.
+  cid(strip, param) {
+    if (this.aux && strip.startsWith("in.")) {
+      if (param === "name") return strip + ".name";
+      return sendPart[param] ? `${strip}.send.${this.aux}.${sendPart[param]}` : "";
+    }
+    return strip + "." + param;
+  }
+
   // lockChanged marks the strips the server will not change.
   lockChanged() {
     for (const [strip, parts] of this.strips) parts.el.classList.toggle("locked", !this.canWrite(strip));
@@ -86,13 +152,20 @@ export class MixView {
   // controlChanged is called for every control whose shown value or
   // pending state changed.
   controlChanged(id) {
+    const send = sendOf(id);
+    if (send) {
+      const parts = this.aux === send.aux && this.strips.get(send.strip);
+      if (parts) this.render(parts, partParam[send.part]);
+      return;
+    }
     const [strip, param] = stripOf(id);
+    if (this.aux && strip.startsWith("aux.") && (param === "name" || param === "fader")) this.renderPicker();
     const parts = this.strips.get(strip);
     if (param === "fader" && (!parts || !this.store.has(id))) {
       this.queueRebuild(); // a strip appeared or went
       return;
     }
-    if (parts) this.render(parts, param);
+    if (parts && (param === "name" || this.cid(strip, param) === id)) this.render(parts, param);
   }
 
   queueRebuild() {
@@ -107,10 +180,13 @@ export class MixView {
   // rebuild makes the strips match the controls the store knows.
   rebuild() {
     const have = this.store.ids().filter((id) => id.endsWith(".fader")).map((id) => stripOf(id)[0]);
-    const shown = pageKinds[this.page];
+    // AUX SENDS shows the input channels, whatever page the console is on.
+    const shown = this.aux ? ["in"] : pageKinds[this.page];
     const order = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
-    const master = have.includes("main") || this.levels.ids.some((id) => id.startsWith("main."));
-    const key = order.join() + "|" + master + "|" + this.levels.ids.filter((id) => id.startsWith("main.")).join();
+    // The pinned strip: the main mix, or in AUX SENDS the aux's master.
+    const pinned = this.aux ? "aux." + this.aux : "main";
+    const master = have.includes(pinned) || (!this.aux && this.levels.ids.some((id) => id.startsWith("main.")));
+    const key = this.aux + "|" + order.join() + "|" + master + "|" + this.levels.ids.filter((id) => id.startsWith("main.")).join();
     if (key === this.key) return;
     this.key = key;
     this.order = order;
@@ -129,13 +205,19 @@ export class MixView {
     this.masterBox.textContent = "";
     this.masterBox.hidden = !master;
     if (master) {
-      const sides = this.levels.ids.filter((id) => id.startsWith("main."));
-      const parts = this.makeStrip("main", sides.length ? sides : []);
-      this.strips.set("main", parts);
+      const sides = this.aux ? [pinned] : this.levels.ids.filter((id) => id.startsWith("main."));
+      const parts = this.makeStrip(pinned, sides.length ? sides : []);
+      this.strips.set(pinned, parts);
       this.masterBox.append(parts.el);
     }
-    for (const parts of this.strips.values()) for (const p of ["fader", "mute", "solo", "pan", "name"]) this.render(parts, p);
+    for (const parts of this.strips.values()) {
+      const send = this.aux > 0 && parts.strip.startsWith("in.");
+      parts.mute.textContent = send ? "ON" : "MUTE";
+      parts.solo.textContent = send ? "PRE" : "SOLO";
+      for (const p of ["fader", "mute", "solo", "pan", "name"]) this.render(parts, p);
+    }
     this.sizeMeters();
+    this.renderPicker();
     this.onbanks?.();
   }
 
@@ -161,7 +243,7 @@ export class MixView {
     parts.panThumb = el("div", "pan-thumb");
     parts.pan.append(parts.panFill, parts.panThumb);
     root.append(parts.pan);
-    this.slider(parts.pan, strip + ".pan", parts, {
+    this.slider(parts.pan, () => this.cid(strip, "pan"), parts, {
       start: () => store.value(strip + ".pan") ?? 0,
       travel: () => parts.pan.clientWidth - 12,
       to: (start, dx, dy, travel) => dragPan(start, dx, travel, this.fine),
@@ -171,7 +253,10 @@ export class MixView {
     for (const [param, label] of [["mute", "MUTE"], ["solo", "SOLO"]]) {
       const b = el("button", param, label);
       b.type = "button";
-      b.onclick = () => store.tap(strip + "." + param, !store.value(strip + "." + param));
+      b.onclick = () => {
+        const id = this.cid(strip, param);
+        store.tap(id, !store.value(id));
+      };
       parts[param] = b;
       root.append(b);
     }
@@ -188,8 +273,8 @@ export class MixView {
     parts.fader.setAttribute("aria-label", "Fader");
     parts.fader.setAttribute("aria-orientation", "vertical");
     parts.fader.append(el("div", "slot"), el("div", "cap"));
-    this.slider(parts.fader, strip + ".fader", parts, {
-      start: () => dbToPos(store.value(strip + ".fader")),
+    this.slider(parts.fader, () => this.cid(strip, "fader"), parts, {
+      start: () => dbToPos(store.value(this.cid(strip, "fader"))),
       travel: () => parts.fader.clientHeight - parts.fader.querySelector(".cap").offsetHeight,
       to: (start, dx, dy, travel) => posToDb(dragPos(start, -dy, travel, this.fine)),
       reset: 0,
@@ -213,17 +298,20 @@ export class MixView {
   // control captures its own pointer, so several can move at once.
   // A drag moves the value by the finger's travel from where it was;
   // the control does not jump to the finger.
-  slider(target, id, parts, { start, travel, to, reset }) {
+  slider(target, idOf, parts, { start, travel, to, reset }) {
     const store = this.store;
     let drag = null;
     const end = (e) => {
       if (!drag || e.pointerId !== drag.pointer) return;
+      const id = drag.id;
       drag = null;
       store.release(id);
     };
     target.addEventListener("pointerdown", (e) => {
       if (e.button > 0 || drag) return;
       e.preventDefault();
+      const id = idOf(); // the control this part stands for now
+      if (!id) return;
       // A second tap close to the first resets the control.
       if (e.timeStamp - parts.lastTap < doubleTapMs && parts.lastTarget === id && Math.hypot(e.clientX - parts.lastX, e.clientY - parts.lastY) < 30) {
         parts.lastTap = 0;
@@ -236,11 +324,11 @@ export class MixView {
       parts.lastY = e.clientY;
       if (!store.grab(id)) return;
       target.setPointerCapture(e.pointerId);
-      drag = { pointer: e.pointerId, x: e.clientX, y: e.clientY, start: start(), travel: travel() };
+      drag = { id, pointer: e.pointerId, x: e.clientX, y: e.clientY, start: start(), travel: travel() };
     });
     target.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.pointer) return;
-      store.move(id, to(drag.start, e.clientX - drag.x, e.clientY - drag.y, drag.travel));
+      store.move(drag.id, to(drag.start, e.clientX - drag.x, e.clientY - drag.y, drag.travel));
     });
     target.addEventListener("pointerup", end);
     target.addEventListener("pointercancel", end);
@@ -250,8 +338,8 @@ export class MixView {
   // render updates one part of a strip from the store.
   render(parts, param) {
     const store = this.store;
-    const id = parts.strip + "." + param;
-    const has = store.has(id);
+    const id = this.cid(parts.strip, param);
+    const has = id !== "" && store.has(id);
     const v = store.value(id);
     switch (param) {
       case "fader":
@@ -260,7 +348,9 @@ export class MixView {
         parts.fader.classList.toggle("held", store.held(id));
         parts.fader.setAttribute("aria-valuetext", has ? formatDb(v) + " dB" : "");
         parts.db.textContent = has ? formatDb(v, store.approx(id)) : "";
-        parts.db.title = store.approx(id) ? "Read from the console's small on-screen fader: close, not exact" : "";
+        parts.db.title = !has || !store.approx(id) ? "" : sendOf(id) ? "Read from the ring of lights round the console's knob: within a few dB" : "Read from the console's small on-screen fader: close, not exact";
+        // A send from the last run, not yet read again from the console.
+        parts.db.classList.toggle("unconfirmed", has && store.unconfirmed(id));
         break;
       case "mute":
       case "solo":
@@ -285,7 +375,10 @@ export class MixView {
         parts.name.title = has && store.unconfirmed(id) ? "From the last run; not yet read from the console" : "";
         break;
     }
-    const waiting = ["fader", "pan", "mute", "solo"].some((p) => store.pending(parts.strip + "." + p));
+    const waiting = ["fader", "pan", "mute", "solo"].some((p) => {
+      const c = this.cid(parts.strip, p);
+      return c !== "" && store.pending(c);
+    });
     parts.el.classList.toggle("pending", waiting);
   }
 

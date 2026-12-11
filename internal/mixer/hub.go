@@ -132,6 +132,11 @@ type Options struct {
 	NameFont    *text.Font
 	NameCache   string
 	NoNameSweep bool
+	// ValueFont reads the level an aux send's name field shows while
+	// its knob is held; nil means send levels cannot be set. SendCache
+	// is the file send readings are kept in between runs, or "".
+	ValueFont *text.Font
+	SendCache string
 	// OnName, if set, is called on the owner goroutine each time a
 	// strip's name is read, with a copy of the name box as it was read.
 	OnName func(id, name string, box *image.RGBA)

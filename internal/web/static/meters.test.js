@@ -6,7 +6,7 @@ import { ease, peakHold, litSegments, segmentZone, groupStrips, layout, layoutDe
 import { nextDelay } from "./ws.js";
 import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 import { ControlStore } from "./controls.js";
-import { sortStrips, stripOf } from "./mix.js";
+import { sortStrips, stripOf, sendOf } from "./mix.js";
 
 function eq(got, want, what) {
   const g = JSON.stringify(got);
@@ -365,6 +365,11 @@ tests.push(
   ["strips sort by kind then number", () => {
     eq(sortStrips(["vca.1", "in.10", "fx.2", "in.2", "main", "aux.1", "group.3", "matrix.1", "pq.2"]), ["in.2", "in.10", "fx.2", "aux.1", "pq.2", "matrix.1", "group.3", "vca.1"], "order, with the master left out");
     eq([stripOf("in.6.fader"), stripOf("main.mute")], [["in.6", "fader"], ["main", "mute"]], "stripOf");
+  }],
+  ["send ids split into strip, aux and part", () => {
+    eq(sendOf("in.6.send.3.level"), { strip: "in.6", aux: 3, part: "level" }, "level");
+    eq(sendOf("in.25.send.16.pre"), { strip: "in.25", aux: 16, part: "pre" }, "pre");
+    eq([sendOf("in.6.fader"), sendOf("aux.3.fader"), sendOf("in.6.send.3.gain"), sendOf("fx.1.send.3.on")], [null, null, null, null], "others");
   }],
 );
 
