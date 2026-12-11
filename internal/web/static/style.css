@@ -244,7 +244,7 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 
 #banks { display: flex; flex-direction: column; gap: 4px; }
 
-#banks button {
+#banks button, #read-names {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -260,6 +260,8 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
   cursor: pointer;
 }
 #banks button[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+#read-names { width: 100%; color: var(--text); }
+#read-names:disabled { color: var(--text-dim); cursor: default; }
 
 #view {
   flex: 1;

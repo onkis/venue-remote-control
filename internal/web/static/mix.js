@@ -60,6 +60,7 @@ export class MixView {
     this.levels = levels;
     this.fine = false;
     this.page = ""; // the console page; "" shows every strip
+    this.jump = ""; // a strip kind the bay still has to scroll to
     this.aux = 0; // AUX SENDS: the aux whose sends the faders show; 0 is the plain mix
     this.strips = new Map(); // strip id -> parts
     this.order = [];
@@ -83,8 +84,22 @@ export class MixView {
     if (!(page in pageKinds)) page = "";
     if (page === this.page) return;
     this.page = page;
-    this.rebuild();
+    // The Outputs page opens at the VCAs, the strips used most there.
+    this.jump = page === "outputs" ? "vca" : "";
     this.bay.scrollLeft = 0;
+    this.rebuild();
+    this.applyJump();
+  }
+
+  // applyJump scrolls the bay to the first strip of the kind setPage
+  // asked for, once that strip exists and the view is on screen.
+  applyJump() {
+    if (!this.jump || this.aux || this.root.hidden) return;
+    const first = this.order.find((id) => id.startsWith(this.jump + "."));
+    const parts = first && this.strips.get(first);
+    if (!parts || !parts.el.offsetWidth) return;
+    this.jump = "";
+    this.bay.scrollLeft = parts.el.offsetLeft - this.bay.offsetLeft;
   }
 
   // setAux switches between the mix (0) and sends on faders for one aux.
@@ -218,6 +233,7 @@ export class MixView {
     }
     this.sizeMeters();
     this.renderPicker();
+    this.applyJump();
     this.onbanks?.();
   }
 
@@ -414,6 +430,7 @@ export class MixView {
     if (!this.raf) {
       this.last = 0;
       this.sizeMeters();
+      this.applyJump();
       this.raf = requestAnimationFrame(this.tick);
     }
   }
