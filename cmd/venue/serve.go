@@ -26,7 +26,7 @@ import (
 
 // liveMixer connects to the console named in the env file. The
 // connection is made, and remade after a drop, in the background.
-func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
+func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, string, error) {
 	envFile, _ := cmd.Flags().GetString("env-file")
 	typeFaders, _ := cmd.Flags().GetBool("type-faders")
 	holdFaders, _ := cmd.Flags().GetBool("hold-faders")
@@ -65,8 +65,12 @@ func liveMixer(cmd *cobra.Command) (*mixer.Live, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders,
-		NameFont: nameFont, NameCache: "var/names.json", NoNameSweep: noNameSweep})
+	opt := mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders,
+		NameFont: nameFont, NameCache: "var/names.json", NoNameSweep: noNameSweep}
+	for _, f := range with {
+		f(&opt)
+	}
+	live, err := mixer.NewLive(mixer.LinkSource{Link: link}, layout, opt)
 	if err != nil {
 		logFile.Close()
 	}

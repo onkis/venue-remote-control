@@ -115,8 +115,10 @@ func TestSweepReadsNamesAndRestoresTheSelection(t *testing.T) {
 			t.Errorf("%s name = %+v, want %q", id, c, want)
 		}
 	}
-	if c := d.Clicks(); len(c) != 1 || c[0] != image.Pt(452, 540) {
-		t.Fatalf("clicks = %v, want one, selecting channel 28", c)
+	// The sweep's one click selects channel 28; the Hub's restore may
+	// already have followed it.
+	if c := d.Clicks(); len(c) < 1 || len(c) > 2 || c[0] != image.Pt(452, 540) {
+		t.Fatalf("clicks = %v, want the first to select channel 28", c)
 	}
 	eventually(t, "the selection put back", func() bool { return len(d.Clicks()) == 2 })
 	if c := d.Clicks()[1]; c.Y != 540 || c == image.Pt(452, 540) {
@@ -200,5 +202,34 @@ func TestSweepNeedsAStripPageAndAFont(t *testing.T) {
 	}
 	if _, err := CheckValue(NamesSweep, "yes"); err == nil {
 		t.Error("names.sweep accepted a value other than true")
+	}
+}
+
+// Every name box saved from the console by `venue names capture` reads
+// back as the name written beside it in labels.txt.
+func TestNameFontReadsEveryCapturedName(t *testing.T) {
+	font, err := assets.NameFont("3.1.1.286")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := "../../testdata/screens/3.1.1.286/names"
+	data, err := os.ReadFile(filepath.Join(dir, "labels.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) < 90 {
+		t.Fatalf("labels.txt has %d names, want the two full pages", len(lines))
+	}
+	for _, line := range lines {
+		id, label, ok := strings.Cut(line, "\t")
+		if !ok {
+			t.Fatalf("labels.txt: bad line %q", line)
+		}
+		want := strings.NewReplacer("[", "", "]", "").Replace(label) // brackets mark touching letters
+		img := loadPNG(t, "names/"+id+".png")
+		if got := font.ReadRow(img, img.Bounds()); got != want {
+			t.Errorf("%s: read %q, want %q", id, got, want)
+		}
 	}
 }

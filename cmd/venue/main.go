@@ -45,6 +45,7 @@ func main() {
 
 	root.AddCommand(serveCmd())
 	root.AddCommand(writeTestCmd())
+	root.AddCommand(namesCmd())
 
 	if err := root.Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "venue:", err)

@@ -315,10 +315,12 @@ func (f *Font) Equal(a, b string) bool {
 }
 
 // resolveLookAlikes picks a display form for characters that have a
-// look-alike: the capital when the character is a word by itself or is
-// followed by a capital that is not itself a look-alike ("I", "IO"; but
-// "ll", not "lI"), otherwise the lowercase ("last",
-// "Channel"). It only affects display; matching uses Equal.
+// look-alike. It is a guess from the neighbours; matching uses Equal.
+// The capital is chosen when the character is a word by itself ("I"),
+// is followed by a capital that is not itself a look-alike ("IO", "IEM"),
+// ends a word after a capital ("DI"), or starts a word before a
+// lowercase consonant ("Ipod", "In"). Otherwise the lowercase: "last",
+// "Click", "Channel", "ll".
 func (f *Font) resolveLookAlikes(s string) string {
 	alike := f.lookAlikes()
 	rs := []rune(s)
@@ -342,7 +344,9 @@ func (f *Font) resolveLookAlikes(s string) string {
 		startsWord := i == 0 || rs[i-1] == ' '
 		endsWord := i == len(rs)-1 || rs[i+1] == ' '
 		beforeCapital := i+1 < len(rs) && unicode.IsUpper(rs[i+1]) && alike[rs[i+1]] == ""
-		if (startsWord && endsWord) || beforeCapital {
+		afterCapital := i > 0 && unicode.IsUpper(rs[i-1])
+		beforeConsonant := i+1 < len(rs) && unicode.IsLower(rs[i+1]) && alike[rs[i+1]] == "" && !strings.ContainsRune("aeiouy", rs[i+1])
+		if (startsWord && endsWord) || beforeCapital || (endsWord && afterCapital) || (startsWord && beforeConsonant) {
 			rs[i] = upper
 		} else {
 			rs[i] = lower

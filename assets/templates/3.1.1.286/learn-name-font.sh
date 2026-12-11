@@ -3,8 +3,11 @@
 # from reference screenshots whose names are known.
 # Run from the repo root: sh assets/templates/3.1.1.286/learn-name-font.sh
 #
-# The font is incomplete: it knows only the letters in these names.
-# To add more, capture a screen with the name showing and add a line.
+# The font knows only the letters in these names. To add more, run
+#   venue names capture --page inputs --dir DIR
+# copy the pictures of names that read with a ? into
+# testdata/.../names/ and add them to names/labels.txt (bracket letters
+# that touch on screen, as in [fx]).
 set -e
 dir=assets/templates/3.1.1.286
 screens=testdata/screens/3.1.1.286
@@ -27,3 +30,8 @@ learn name-subs.png "Subs"
 learn name-ipod.png "ipod"
 learn name-vox.png "vox"
 learn name-guitar.png "Guitar"
+
+# Name boxes saved by `venue names capture`: strip id, tab, name.
+while IFS="$(printf '\t')" read -r id label; do
+	"$venue" font learn --font "$font" "$screens/names/$id.png" 0 0 264 34 "$label"
+done <"$screens/names/labels.txt"

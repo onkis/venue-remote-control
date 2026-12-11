@@ -132,6 +132,9 @@ type Options struct {
 	NameFont    *text.Font
 	NameCache   string
 	NoNameSweep bool
+	// OnName, if set, is called on the owner goroutine each time a
+	// strip's name is read, with a copy of the name box as it was read.
+	OnName func(id, name string, box *image.RGBA)
 	// HoldFaders keeps the mouse button down on a dragged fader between
 	// writes, so each further value is a single pointer move. The
 	// button is released when another control is written, the page is

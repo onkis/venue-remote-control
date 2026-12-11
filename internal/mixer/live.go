@@ -41,6 +41,7 @@ type Live struct {
 	name      nameReader
 	lastWrite time.Time
 	sweepStep func(id string) // test hook: called before each strip of a sweep
+	onName    func(id, name string, box *image.RGBA)
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
 	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
@@ -125,6 +126,7 @@ func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 		}
 	}
 	l.nameFont, l.nameCache, l.autoNames, l.nameTimes = opt.NameFont, opt.NameCache, !opt.NoNameSweep, defaultNameTimes
+	l.onName = opt.OnName
 	l.name = nameReader{readAt: map[string]time.Time{}, names: map[string]string{}, swept: map[string]bool{}}
 	cached := l.loadNames() // before the Hub's goroutine starts
 	opt.OnFrame = l.onFrame

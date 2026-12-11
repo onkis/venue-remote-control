@@ -7,10 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"os"
 	"path/filepath"
 	"sort"
 	"time"
+
+	"github.com/mikeball/venue-remote-control/internal/strip"
 )
 
 // NamesSweep is the control that starts a sweep of the strip names on
@@ -90,6 +93,11 @@ func (l *Live) readName(t *Turn, page string, img *image.RGBA) {
 	r.done = true
 	r.readAt[id] = now
 	t.Set(id+".name", name, FromConsole)
+	if l.onName != nil {
+		crop := image.NewRGBA(image.Rectangle{Max: box.Size()})
+		draw.Draw(crop, crop.Bounds(), img, box.Min, draw.Src)
+		l.onName(id, name, crop)
+	}
 	if r.names[id] != name {
 		r.names[id] = name
 		l.saveNames()
@@ -119,16 +127,31 @@ func (l *Live) sweepNames(ctx context.Context, only func(id string) bool) error 
 	}
 	return l.Do(ctx, Command{Name: "read strip names", Key: NamesSweep, Priority: Background, Run: func(t *Turn) error {
 		l.letGo(t)
-		img, err := t.Refresh()
-		if err != nil {
-			return err
+		// Just after a page change the band is drawn in pieces: wait for
+		// the whole of it, as onFrame does, or strips would be missed.
+		var page string
+		var slots []slot
+		var parsed []strip.Strip
+		for deadline := time.Now().Add(pageWait); ; {
+			if err := t.Yield(); err != nil { // one poll, so onFrame has seen the page
+				return err
+			}
+			img, err := t.Refresh()
+			if err != nil {
+				return err
+			}
+			page = l.layout.Page(img)
+			if slots = l.bands[page]; slots == nil {
+				return errors.New("the console is not on the Inputs or Outputs page")
+			}
+			parsed = l.layout.Bands[page].Parse(img)
+			if l.lastPage == page && time.Since(l.pageAt) >= l.settle && l.bandMatches(page, parsed, img) {
+				break
+			}
+			if time.Now().After(deadline) {
+				return fmt.Errorf("the %s page's strips did not finish drawing", page)
+			}
 		}
-		page := l.layout.Page(img)
-		slots := l.bands[page]
-		if slots == nil {
-			return errors.New("the console is not on the Inputs or Outputs page")
-		}
-		parsed := l.layout.Bands[page].Parse(img)
 		var todo []int
 		for i, s := range parsed {
 			if i < len(slots) && s.Present && slots[i].control != "" && (only == nil || only(slots[i].control)) {
