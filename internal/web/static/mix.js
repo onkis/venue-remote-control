@@ -198,10 +198,11 @@ export class MixView {
     // AUX SENDS shows the input channels, whatever page the console is on.
     const shown = this.aux ? ["in"] : pageKinds[this.page];
     const order = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
-    // The pinned strip: the main mix, or in AUX SENDS the aux's master.
-    const pinned = this.aux ? "aux." + this.aux : "main";
-    const master = have.includes(pinned) || (!this.aux && this.levels.ids.some((id) => id.startsWith("main.")));
-    const key = this.aux + "|" + order.join() + "|" + master + "|" + this.levels.ids.filter((id) => id.startsWith("main.")).join();
+    // The pinned strip: in AUX SENDS the aux's master. The mix has
+    // none: the main fader is not shown (Mike, 10 Dec 2026).
+    const pinned = "aux." + this.aux;
+    const master = this.aux > 0 && have.includes(pinned);
+    const key = this.aux + "|" + order.join() + "|" + master;
     if (key === this.key) return;
     this.key = key;
     this.order = order;
@@ -220,8 +221,8 @@ export class MixView {
     this.masterBox.textContent = "";
     this.masterBox.hidden = !master;
     if (master) {
-      const sides = this.aux ? [pinned] : this.levels.ids.filter((id) => id.startsWith("main."));
-      const parts = this.makeStrip(pinned, sides.length ? sides : []);
+      const parts = this.makeStrip(pinned, [pinned]);
+      parts.pinned = true; // outside the bay: always on screen
       this.strips.set(pinned, parts);
       this.masterBox.append(parts.el);
     }
@@ -448,7 +449,7 @@ export class MixView {
     const right = this.bay.scrollLeft + this.bay.clientWidth + 150;
     for (const parts of this.strips.values()) {
       if (!parts.w || !parts.meterIds.length) continue;
-      if (parts.strip !== "main") {
+      if (!parts.pinned) {
         const x = parts.el.offsetLeft - this.bay.offsetLeft;
         if (x > right || x + parts.el.offsetWidth < left) continue;
       }
