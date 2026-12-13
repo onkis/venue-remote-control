@@ -43,6 +43,9 @@ type wsClient struct {
 
 func serve(t *testing.T, m mixer.Mixer, opt Options) (*Server, *httptest.Server) {
 	t.Helper()
+	if opt.Heartbeat == 0 {
+		opt.Heartbeat = -1 // off, so tests see only the messages they cause
+	}
 	s := New(m, opt)
 	hs := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { s.Close(); hs.Close() })

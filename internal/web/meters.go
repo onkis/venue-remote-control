@@ -21,6 +21,7 @@ import (
 //	        on a real console which strips each console page shows
 //	frame   seq, at (Unix ms), levels, peaks (0 to 1) and clip per strip;
 //	        on a real console also the page it was read from
+//	ping    nothing to say, every couple of seconds while frames are stopped
 //	stale   frames have stopped, with the reason; frames resume by
 //	        themselves when the console is readable again
 //
@@ -99,11 +100,21 @@ func (s *Server) streamMeters(ctx context.Context, send func(kind string, v any)
 	if err := note(s.mixer.State().Status); err != nil {
 		return err.Error()
 	}
+	beat, stopBeat := s.heartbeat()
+	defer stopBeat()
+	sent := time.Now() // when anything was last sent
 	for {
 		var err error
 		select {
 		case <-ctx.Done():
 			return "closed"
+		case <-beat:
+			// Frames are a heartbeat by themselves; this is for when
+			// they have stopped.
+			if time.Since(sent) < s.opt.Heartbeat {
+				continue
+			}
+			err = send("ping", pingMsg{Type: "ping"})
 		case f, ok := <-frames:
 			if !ok {
 				return "the mixer closed"
@@ -121,6 +132,7 @@ func (s *Server) streamMeters(ctx context.Context, send func(kind string, v any)
 		if err != nil {
 			return err.Error()
 		}
+		sent = time.Now()
 	}
 }
 

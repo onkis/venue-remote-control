@@ -190,9 +190,13 @@ func (c *client) run() string {
 
 	flush := time.NewTicker(min(c.s.opt.EchoHold/4+time.Millisecond, 100*time.Millisecond))
 	defer flush.Stop()
+	beat, stopBeat := c.s.heartbeat()
+	defer stopBeat()
 	for {
 		var err error
 		select {
+		case <-beat:
+			err = c.send(pingMsg{Type: "ping"})
 		case <-c.ctx.Done():
 			if c.s.ctx.Err() != nil {
 				c.conn.Close(websocket.StatusGoingAway, "server closing")

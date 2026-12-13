@@ -43,6 +43,11 @@ type Options struct {
 	// WriteTimeout is how long one message may take to send before the
 	// client is dropped. Zero means 5 s.
 	WriteTimeout time.Duration
+	// Heartbeat is how often a quiet socket is sent a {"type":"ping"},
+	// so a browser can tell a dead connection from a console with
+	// nothing to say (while the console is on a page with no strips,
+	// nothing else is sent). Zero means 2 s; negative turns it off.
+	Heartbeat time.Duration
 	// Timing, if set, receives one entry per set a client sends, once
 	// it has been answered.
 	Timing func(Timing)
@@ -76,6 +81,9 @@ func New(m mixer.Mixer, opt Options) *Server {
 	}
 	if opt.WriteTimeout == 0 {
 		opt.WriteTimeout = 5 * time.Second
+	}
+	if opt.Heartbeat == 0 {
+		opt.Heartbeat = 2 * time.Second
 	}
 	if opt.Logf == nil {
 		opt.Logf = func(string, ...any) {}
@@ -116,3 +124,18 @@ func (s *Server) Close() { s.cancel() }
 
 // Clients returns how many WebSocket clients are connected.
 func (s *Server) Clients() int { return int(s.clients.Load()) }
+
+// pingMsg keeps a quiet socket alive; clients ignore it.
+type pingMsg struct {
+	Type string `json:"type"`
+}
+
+// heartbeat returns a channel that ticks every Options.Heartbeat, or
+// never if heartbeats are off, and a function to stop it.
+func (s *Server) heartbeat() (<-chan time.Time, func()) {
+	if s.opt.Heartbeat < 0 {
+		return nil, func() {}
+	}
+	t := time.NewTicker(s.opt.Heartbeat)
+	return t.C, t.Stop
+}

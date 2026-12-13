@@ -353,3 +353,37 @@ func TestRecordedConsoleScreensReachTheMeterFeed(t *testing.T) {
 		t.Errorf("a page with no strips: %+v", m)
 	}
 }
+
+// While frames are stopped nothing else is sent, so a quiet socket gets
+// pings: a browser can then tell a dead connection from a paused console.
+func TestQuietSocketsGetPings(t *testing.T) {
+	f := newFake()
+	_, hs := serve(t, f, Options{Heartbeat: 30 * time.Millisecond})
+	conn := dialMeters(t, hs.URL, "")
+	if m := mustMeter(t, conn); m.Type != "meters" {
+		t.Fatalf("first = %+v", m)
+	}
+	for i := 0; i < 2; i++ {
+		if m := mustMeter(t, conn); m.Type != "ping" {
+			t.Fatalf("quiet meter socket sent %+v, want a ping", m)
+		}
+	}
+	c := dial(t, hs)
+	c.next() // hello
+	c.next() // state
+	for i := 0; i < 2; i++ {
+		if m := c.next(); m.Type != "ping" {
+			t.Fatalf("quiet control socket sent %+v, want a ping", m)
+		}
+	}
+}
+
+func TestMeterFramesStandInForPings(t *testing.T) {
+	_, hs := serve(t, fastDemo(t), Options{Heartbeat: 60 * time.Millisecond}) // a frame every 5 ms
+	conn := dialMeters(t, hs.URL, "")
+	for deadline := time.Now().Add(400 * time.Millisecond); time.Now().Before(deadline); {
+		if m := mustMeter(t, conn); m.Type == "ping" {
+			t.Fatal("a ping was sent while frames were flowing")
+		}
+	}
+}

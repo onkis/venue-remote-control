@@ -3,7 +3,7 @@
 // runs them when node is installed.
 
 import { ease, peakHold, litSegments, segmentZone, groupStrips, layout, layoutDefaults } from "./meters.js";
-import { nextDelay } from "./ws.js";
+import { nextDelay, silentTooLong, idleLimit } from "./ws.js";
 import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
@@ -153,6 +153,10 @@ export const tests = [
     const p = layout(g, 1024, 700, { maxCell: 96 });
     eq(p.cell, 96, "cell");
     eq(layout([], 1024, 700).cells, [], "no strips");
+  }],
+  ["a socket silent past the limit is given up on", () => {
+    eq([silentTooLong(1000, 1000 + idleLimit), silentTooLong(1000, 1001 + idleLimit), silentTooLong(0, 2500)], [false, true, false], "silentTooLong");
+    ok(idleLimit >= 3 * 2000, "the limit allows three missed 2 s heartbeats");
   }],
   ["nextDelay doubles up to five seconds", () => {
     eq([nextDelay(500), nextDelay(1000), nextDelay(4000), nextDelay(5000)], [1000, 2000, 5000, 5000], "delays");

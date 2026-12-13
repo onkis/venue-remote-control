@@ -68,6 +68,7 @@ The hold is 1 s by default (`web.DefaultEchoHold`). Spike 20 gave no direct numb
 ## Added by spec 31
 
 - Client `set` with id `names.sweep`, value `true`: starts a sweep of strip names on the page showing. Acked at once.
+- Heartbeat: `/ws` sends `{"type":"ping"}` every 2 s, and `/ws/meters` sends one whenever 2 s pass with nothing else sent (frames stop while the console is on a page with no strips). Clients ignore the message itself; the browser reconnects any socket silent for 7 s. Added 13 Dec 2026 after an iPad stayed on "Meters paused" although the server had seen the console return to Inputs.
 - Aux send controls (spec 32) have five-part ids: `in.<ch>.send.<aux>.level` (dB, like a fader), `.on` and `.pre` (bools). They are set like any other control. The names sweep reads them too.
 - `status` gains `names_done` and `names_total` while a sweep runs.
 - A control's `from` can be `cache`: a value kept from an earlier run and not yet read from the console.
