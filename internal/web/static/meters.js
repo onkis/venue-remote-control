@@ -41,14 +41,35 @@ export function litSegments(level, count) {
   return Math.max(1, Math.round(level * count));
 }
 
-// segmentZone names the colour zone of segment i (0 at the bottom).
-// The console's mini meter has no known dB scale, so the zones are
-// fractions of its height: the top tenth is red, the fifth below yellow.
+// meterScale is the console's meter scale: [height from 0 to 1, dB].
+// The strip band's small meter is the selected channel's large meter
+// shrunk, and that one has a printed scale: measured on the console on
+// 13 Dec 2026 with a clipping channel, the two agreed within half a
+// percent of the height. Between points the scale is straight.
+export const meterScale = [
+  [0, -60], [0.07, -50], [0.133, -40], [0.187, -30], [0.303, -21], [0.402, -15],
+  [0.502, -9], [0.602, -3], [0.701, 0], [0.801, 3], [0.9, 9], [1, 15],
+];
+
+// meterDb is the level in dB at a height of the meter, 0 to 1.
+export function meterDb(level) {
+  level = clamp01(level);
+  for (let i = 1; i < meterScale.length; i++) {
+    const [f1, d1] = meterScale[i];
+    if (level <= f1) {
+      const [f0, d0] = meterScale[i - 1];
+      return d0 + ((level - f0) / (f1 - f0)) * (d1 - d0);
+    }
+  }
+  return meterScale[meterScale.length - 1][1];
+}
+
+// segmentZone names the colour zone of segment i (0 at the bottom), as
+// the console colours its meter: green below 0 dB, yellow from 0 dB up.
+// The console has no red zone: it turns the whole bar red when the
+// channel clips (drawMeter does the same).
 export function segmentZone(i, count) {
-  const frac = (i + 1) / count;
-  if (frac > 0.9) return "red";
-  if (frac > 0.7) return "yellow";
-  return "green";
+  return meterDb((i + 0.5) / count) >= 0 ? "yellow" : "green";
 }
 
 const kinds = {
@@ -247,6 +268,7 @@ export function drawMeter(ctx, colors, x, top, w, h, level, stale) {
   for (let i = 0; i < count; i++) {
     const on = i < lit || i === peakSeg;
     if (!on) ctx.fillStyle = colors.off;
+    else if (level.clip) ctx.fillStyle = colors.red; // as the console: all red while clipping
     else {
       const zone = segmentZone(i, count);
       ctx.fillStyle = zone === "green" && (i === lit - 1 || i === peakSeg) ? colors.greenHot : colors[zone];

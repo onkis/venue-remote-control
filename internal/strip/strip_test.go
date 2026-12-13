@@ -288,3 +288,22 @@ func BenchmarkParseBand(b *testing.B) {
 		band.Parse(img)
 	}
 }
+
+// Channel 10 on the console, 13 Dec 2026. In the first screen its peak
+// line sits at the top of the meter, still yellow: loud, not clipping.
+// In the second the console has turned the bar red: clipping.
+func TestClipFollowsTheConsolesRedMeter(t *testing.T) {
+	hot := parse(t, "inputs", "inputs-ch10-hot.png")[9]
+	if hot.Clip || hot.Peak < 0.95 || hot.Level < 0.7 || hot.Level > 0.8 {
+		t.Errorf("hot channel = level %.3f peak %.3f clip %v, want a high peak and no clip", hot.Level, hot.Peak, hot.Clip)
+	}
+	clip := parse(t, "inputs", "inputs-ch10-clip.png")[9]
+	if !clip.Clip || clip.Level < 0.9 {
+		t.Errorf("clipping channel = level %.3f peak %.3f clip %v", clip.Level, clip.Peak, clip.Clip)
+	}
+	for _, s := range parse(t, "inputs", "inputs-ch10-clip.png") {
+		if s.N != 10 && s.Clip {
+			t.Errorf("strip %d reads as clipping", s.N)
+		}
+	}
+}

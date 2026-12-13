@@ -166,7 +166,13 @@ type Strip struct {
 	// Peak is the highest lit segment, bar or peak-hold line, 0 to 1.
 	Peak   float64
 	Stereo bool
-	// Clip is true when Peak reaches the top two rows of the meter.
+	// Clip is true while the console draws the meter red, which it
+	// does for the whole bar and the peak line when the channel clips.
+	// A peak line at the very top that is still yellow is not a clip.
+	//
+	// The meter is the panel's large meter shrunk: Level and Peak run
+	// evenly over its printed scale, 0 at -60 dB, 0.70 at 0 dB and 1 at
+	// +15 dB (meterScale in the web UI's meters.js has the whole table).
 	Clip bool
 
 	// HasFader is false if no fader cap was found.
@@ -307,11 +313,11 @@ func (b Band) read(img *image.RGBA, x int, s *Strip) {
 		gap := img.RGBAAt(x+centre, mid)
 		s.Stereo = gap.B > 0x40
 		var peakL, peakR float64
-		s.LevelL, peakL = b.meter(img, x+meterL)
-		s.LevelR, peakR = b.meter(img, x+meterR)
+		var redL, redR bool
+		s.LevelL, peakL, redL = b.meter(img, x+meterL)
+		s.LevelR, peakR, redR = b.meter(img, x+meterR)
 		s.Level, s.Peak = max(s.LevelL, s.LevelR), max(peakL, peakR)
-		rows := float64(b.MeterBottom - b.MeterTop + 1)
-		s.Clip = s.Peak > (rows-2)/rows
+		s.Clip = redL || redR
 	}
 
 	if row, touched, ok := b.capRow(img, x+centre); ok {
@@ -322,12 +328,16 @@ func (b Band) read(img *image.RGBA, x int, s *Strip) {
 }
 
 // meter returns the height of the bar rising from the bottom of column
-// x and the height of the highest lit row, both from 0 to 1.
-func (b Band) meter(img *image.RGBA, x int) (level, peak float64) {
+// x and the height of the highest lit row, both from 0 to 1, and
+// whether any lit row is red.
+func (b Band) meter(img *image.RGBA, x int) (level, peak float64, red bool) {
 	rows := b.MeterBottom - b.MeterTop + 1
 	bar, top, inBar := 0, 0, true
 	for i := 0; i < rows; i++ {
-		if isLit(img.RGBAAt(x, b.MeterBottom-i)) {
+		if c := img.RGBAAt(x, b.MeterBottom-i); isLit(c) {
+			if c.R > 0xc0 && c.G < 0x60 {
+				red = true
+			}
 			top = i + 1
 			if inBar {
 				bar = i + 1
@@ -336,7 +346,7 @@ func (b Band) meter(img *image.RGBA, x int) (level, peak float64) {
 			inBar = false
 		}
 	}
-	return float64(bar) / float64(rows), float64(top) / float64(rows)
+	return float64(bar) / float64(rows), float64(top) / float64(rows), red
 }
 
 // capRow finds the top row of the fader cap in column x: the first

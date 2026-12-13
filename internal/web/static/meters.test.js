@@ -2,7 +2,7 @@
 // /test.html to run them in a browser; `go test ./internal/web` also
 // runs them when node is installed.
 
-import { ease, peakHold, litSegments, segmentZone, groupStrips, layout, layoutDefaults } from "./meters.js";
+import { ease, peakHold, litSegments, segmentZone, meterDb, groupStrips, layout, layoutDefaults } from "./meters.js";
 import { nextDelay, silentTooLong, idleLimit } from "./ws.js";
 import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 import { ControlStore } from "./controls.js";
@@ -92,11 +92,17 @@ export const tests = [
     eq(litSegments(3, 40), 40, "over full");
     eq(litSegments(-1, 40), 0, "negative");
   }],
-  ["segmentZone puts red at the top", () => {
+  ["segmentZone is green below 0 dB and yellow above, with no red", () => {
     const zones = Array.from({ length: 20 }, (_, i) => segmentZone(i, 20));
-    eq(zones.filter((z) => z === "red").length, 2, "red segments of 20");
-    eq(zones.filter((z) => z === "yellow").length, 4, "yellow segments of 20");
-    eq([zones[0], zones[13], zones[14], zones[17], zones[18], zones[19]], ["green", "green", "yellow", "yellow", "red", "red"], "order");
+    eq(zones.filter((z) => z === "red").length, 0, "red segments of 20");
+    eq(zones.filter((z) => z === "yellow").length, 6, "yellow segments of 20");
+    eq([zones[0], zones[13], zones[14], zones[19]], ["green", "green", "yellow", "yellow"], "order");
+  }],
+  ["meterDb follows the console's printed scale", () => {
+    eq([meterDb(0), meterDb(0.701), meterDb(1), meterDb(2), meterDb(-1)], [-60, 0, 15, 15, -60], "ends and 0 dB");
+    near(meterDb(0.85), 5.97, 0.05, "between +3 and +9");
+    near(meterDb(0.754), 1.59, 0.05, "the Acoustic channel's bar, read as about +1.5 on the console");
+    near(meterDb(0.25), -25.1, 0.1, "between -30 and -21");
   }],
   ["groupStrips makes banks of eight with labels", () => {
     const g = groupStrips(demoStrips);

@@ -45,3 +45,14 @@ Turn one image of the console screen into values for every strip in the bottom b
 - Page detection is right for eight reference frames.
 - `ScreenConsole` over recorded screens: one click at the right point and hold; a second click when the first is ignored; an error after three; no click for a strip or page that does not exist.
 - **Live (2026-12-09):** the hub ran on the console at 23 frames per second, read 46 strips (38 channels and 8 FX), selected channel 30 in about 0.3 s, and put the selection back on 28 after the 2 s quiet time. Three runs.
+
+## Meter calibration (13 Dec 2026)
+
+Measured on the console with channel 10 (Acoustic) clipping, by comparing its strip-band meter with the selected channel's large meter, which has a printed scale. Three screens agreed within half a percent of the height.
+
+- The band meter is the large meter shrunk evenly. Height 0 is -60 dB, 0.70 is 0 dB, 1 is +15 dB. The full table is `meterScale` in `internal/web/static/meters.js`: -60, -50, -40, -30, -21, -15, -9, -3, 0, +3, +9, +15 dB at heights 0, 0.07, 0.133, 0.187, 0.303, 0.402, 0.502, 0.602, 0.701, 0.801, 0.9, 1.
+- The console colours the meter green below 0 dB and yellow above. It has no red zone: when the channel clips it turns the whole bar and the peak line red.
+- **Clip** is now read from that red. Before, a peak line in the top two rows counted as a clip, which flagged a loud channel whose peak line was still yellow.
+- The UI draws the same: green below 0 dB, yellow above, all red while clipping.
+- The scale lives in the UI only; `/api/meters` still reports heights from 0 to 1.
+
