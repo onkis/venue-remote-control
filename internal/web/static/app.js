@@ -1,0 +1,390 @@
+// The shell: top bar, drawer, banners, and the views inside them.
+
+import { connect } from "./ws.js";
+import { Levels, MeterBridge } from "./meters.js";
+import { ControlStore } from "./controls.js";
+import { MixView } from "./mix.js";
+
+const $ = (id) => document.getElementById(id);
+
+// ---- Shared state ----
+
+const status = {
+  controlUp: false,
+  metersUp: false,
+  everUp: false,
+  console: null, // the last status from /ws
+  staleReason: "", // from the meter feed
+};
+
+let control = null; // the /ws socket, set below
+const levels = new Levels();
+// A held fader sends its newest value every 40 ms. Measured against the
+// console (serve --timing), the old 100 ms was a third of the delay from
+// finger to console; the server keeps only the newest value per control.
+const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: 40 });
+
+// ---- Views ----
+
+const bridge = new MeterBridge($("meters-canvas"), $("meters-view"), levels);
+const mix = new MixView($("mix-view"), store, levels);
+
+// Views in tab order. A view gets a tab when its spec is built.
+// AUX SENDS is the MIX view with one aux's sends on the channel faders.
+const views = [
+  { id: "mix", label: "MIX", view: mix, el: "mix-view" },
+  { id: "sends", label: "AUX SENDS", view: mix, el: "mix-view" },
+  { id: "meters", label: "METERS", view: bridge, el: "meters-view" },
+];
+let aux = Number(localStorage.getItem("aux")) || 1; // the aux AUX SENDS last showed
+mix.onaux = (n) => {
+  aux = n;
+  localStorage.setItem("aux", String(n));
+};
+let demo = false;
+let sendsAsked = false; // a sweep for sends is asked for once
+let sendsPaged = false; // the Inputs page was asked for on this visit to AUX SENDS
+let current = views.some((v) => "#" + v.id === location.hash) ? location.hash.slice(1) : "mix";
+const active = () => views.find((v) => v.id === current).view;
+
+const tabs = $("tabs");
+for (const v of views) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = v.label;
+  b.dataset.view = v.id;
+  b.onclick = () => show(v.id);
+  tabs.append(b);
+}
+
+function show(id) {
+  current = id;
+  history.replaceState(null, "", "#" + id);
+  for (const b of tabs.children) {
+    if (b.dataset.view === id) b.setAttribute("aria-current", "page");
+    else b.removeAttribute("aria-current");
+  }
+  const shown = views.find((v) => v.id === id);
+  for (const v of views) {
+    if (v.view !== shown.view) v.view.stop();
+    $(v.el).hidden = v.el !== shown.el;
+  }
+  if (shown.view === mix) {
+    const have = mix.auxes();
+    mix.setAux(id === "sends" ? (have.includes(aux) || !have.length ? aux : have[0]) : 0);
+  }
+  $("fine").hidden = shown.view !== mix;
+  sendsPaged = false;
+  if (id === "sends") wantSends();
+  active().relayout?.();
+  active().start();
+  renderBanks();
+}
+
+levels.onstrips = () => {
+  bridge.regroup();
+  mix.rebuild();
+};
+bridge.onbanks = renderBanks;
+mix.onbanks = renderBanks;
+
+store.onchange = (id) => {
+  mix.controlChanged(id);
+  if (id.endsWith(".fader") || id.endsWith(".mute")) bridge.regroup();
+};
+store.onerror = (id, message) => say(message);
+
+// The real console's meter feed lists channels the show does not use;
+// they have no controls, so the bridge leaves them out. The main mix's
+// meters (main.l, main.r) belong to no numbered strip.
+bridge.setPresent((id) => store.ids().length === 0 || store.has(id + ".mute") || store.has(id + ".fader") || id.startsWith("main."));
+
+// ---- FINE ----
+
+const fine = $("fine");
+fine.onclick = () => {
+  const on = fine.getAttribute("aria-pressed") !== "true";
+  fine.setAttribute("aria-pressed", String(on));
+  mix.setFine(on);
+};
+
+// ---- Drawer ----
+
+const toggle = $("drawer-toggle");
+function setDrawer(open) {
+  document.body.classList.toggle("drawer-open", open);
+  toggle.setAttribute("aria-expanded", String(open));
+}
+toggle.onclick = () => setDrawer(!document.body.classList.contains("drawer-open"));
+const narrow = window.matchMedia("(max-width: 700px)");
+
+// The bank buttons belong to the view on screen: in MIX they scroll
+// the bay, in METERS they show one bank alone.
+function renderBanks() {
+  const box = $("banks");
+  box.textContent = "";
+  for (const bank of active().banks()) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = bank.label;
+    b.setAttribute("aria-pressed", String(bank.pressed));
+    if (bank.kind) b.style.setProperty("--accent", `var(--accent-${bank.kind})`);
+    b.onclick = () => {
+      active().selectBank(bank.key);
+      renderBanks();
+      if (narrow.matches) setDrawer(false);
+    };
+    box.append(b);
+  }
+}
+
+// ---- Console page switch ----
+
+// The console shows input meters on its Inputs page and output meters
+// on its Outputs page, never both. These buttons change the page on the
+// console itself (F1 and F2 there), so the operator sees it change too.
+const consolePages = [
+  { id: "inputs", label: "INPUTS" },
+  { id: "outputs", label: "OUTPUTS" },
+];
+let pageSeq = 0;
+let pagePending = "";
+let notice = ""; // a short-lived message, such as a refused change
+let noticeTimer = 0;
+
+function renderPages() {
+  const now = status.console?.connected ? status.console.page : "";
+  for (const box of document.querySelectorAll(".pages")) {
+    box.textContent = "";
+    for (const p of consolePages) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = p.label;
+      b.title = `Show the ${p.label.toLowerCase()} page on the console's own screen`;
+      b.setAttribute("aria-pressed", String(now === p.id));
+      b.disabled = !status.controlUp || !status.console?.connected || pagePending !== "";
+      b.onclick = () => {
+        if (now === p.id) return;
+        pagePending = p.id;
+        pageSeq = store.nextSeq();
+        if (!control.send({ type: "set", seq: pageSeq, id: "console.page", value: p.id })) pagePending = "";
+        renderPages();
+      };
+      box.append(b);
+    }
+  }
+}
+
+function say(text) {
+  notice = text;
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => {
+    notice = "";
+    renderStatus();
+  }, 5000);
+  renderStatus();
+}
+
+// ---- Aux sends ----
+
+// The console shows a channel's sends only on its Inputs page, with
+// that channel selected. Opening AUX SENDS shows that page and, if no
+// send has been read yet, asks once for the sweep that reads them all.
+function wantSends() {
+  if (current !== "sends" || demo || !status.controlUp || !status.console?.connected) return;
+  if (status.console.page !== "inputs") {
+    // Once per visit: the operator, or a write to the aux master on the
+    // Outputs page, may move the console away again.
+    if (!pagePending && !sendsPaged) {
+      sendsPaged = true;
+      pagePending = "inputs";
+      pageSeq = store.nextSeq();
+      if (!control.send({ type: "set", seq: pageSeq, id: "console.page", value: "inputs" })) pagePending = "";
+      renderPages();
+    }
+    return;
+  }
+  if (sendsAsked || store.readOnly || status.console.names_total > 0) return;
+  sendsAsked = true;
+  if (store.ids().some((id) => id.includes(".send."))) return;
+  namesSeq = store.nextSeq();
+  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+}
+
+// ---- Names ----
+
+let namesSeq = 0;
+$("read-names").addEventListener("click", () => {
+  namesSeq = store.nextSeq();
+  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+});
+
+// ---- Status: light, badge, banner ----
+
+function renderStatus() {
+  const up = status.controlUp && status.metersUp;
+  const stale = status.staleReason || (status.console?.stale ? status.console.stale_reason : "");
+  const light = $("light");
+  const banner = $("banner");
+
+  let state = "ok";
+  let label = "Connected";
+  if (!up) {
+    state = "down";
+    label = status.everUp ? "Lost the server. Reconnecting…" : "Connecting to the server…";
+  } else if (stale) {
+    state = "stale";
+    label = "Meters paused: " + stale;
+  } else if (notice) {
+    state = "stale";
+    label = notice;
+  }
+  light.className = state;
+  light.setAttribute("aria-label", label);
+  banner.hidden = state === "ok";
+  banner.className = state;
+  banner.textContent = state === "ok" ? "" : label;
+
+  // The switch already shows Inputs and Outputs; name any other page.
+  const page = up && status.console?.connected ? status.console.page : "";
+  const sweeping = up && status.console?.names_total > 0;
+  $("page").textContent = sweeping
+    ? `Reading ${current === "sends" ? "sends" : "names"} ${status.console.names_done}/${status.console.names_total}`
+    : page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
+  $("read-names").disabled = !up || !!stale || sweeping || store.readOnly;
+  renderPages();
+  wantSends();
+  mix.setPage(page);
+  renderBanks();
+  levels.setStale(!up || !!stale);
+  // The banner changes the height left for the view.
+  bridge.relayout();
+}
+
+function renderHello(m) {
+  const badge = $("badge");
+  badge.hidden = false;
+  badge.className = m.demo ? "demo" : "";
+  badge.textContent = m.demo ? "DEMO" : m.read_only ? "LIVE · READ ONLY" : "LIVE";
+  badge.classList.toggle("readonly", !m.demo && !!m.read_only);
+  badge.title = m.demo ? "A pretend console" : "Console software " + (m.version || "unknown") + (m.read_only ? ". Faders and buttons show the console but cannot change it." : m.writable ? ". Faders, mutes and solos change the console." : "");
+  demo = !!m.demo;
+  store.readOnly = !!m.read_only;
+  store.writable = m.writable || null;
+  $("names-box").hidden = !!m.demo; // the demo's names are always known
+  mix.lockChanged();
+}
+
+// ---- Sockets ----
+
+control = connect("/ws", {
+  onopen() {
+    status.controlUp = true;
+    status.everUp = true;
+    renderStatus();
+  },
+  onclose() {
+    status.controlUp = false;
+    pagePending = "";
+    store.disconnected();
+    renderStatus();
+  },
+  onmessage(m) {
+    switch (m.type) {
+      case "hello":
+        renderHello(m);
+        break;
+      case "state":
+        status.console = m.status;
+        store.load(m.controls);
+        mix.rebuild();
+        if (current === "sends") show(current); // the auxes are known now
+        bridge.regroup();
+        renderStatus();
+        break;
+      case "status":
+        status.console = m.status;
+        renderStatus();
+        break;
+      case "change":
+        for (const c of m.changes) store.change(c);
+        break;
+      case "ack":
+      case "error":
+        if (m.seq === pageSeq && pagePending) {
+          pagePending = "";
+          if (m.type === "error") say("The console page did not change: " + m.message);
+          else renderPages();
+        } else if (m.seq === namesSeq && m.id === "names.sweep") {
+          if (m.type === "error") say("Names were not read: " + m.message);
+        } else if (!store.reply(m) && m.type === "error" && !m.id) {
+          say(m.message);
+        }
+        break;
+    }
+  },
+});
+
+connect("/ws/meters", {
+  onopen() {
+    status.metersUp = true;
+    status.staleReason = "";
+    renderStatus();
+  },
+  onclose() {
+    status.metersUp = false;
+    renderStatus();
+  },
+  onmessage(m) {
+    switch (m.type) {
+      case "meters":
+        levels.setStrips(m.strips, m.pages);
+        break;
+      case "frame":
+        if (status.staleReason) {
+          status.staleReason = "";
+          renderStatus();
+        }
+        levels.frame(m);
+        break;
+      case "stale":
+        status.staleReason = m.reason;
+        renderStatus();
+        break;
+    }
+  },
+});
+
+// ---- No zooming ----
+
+// A mixer zoomed in by accident hides faders. Safari on iPad ignores
+// the viewport tag's user-scalable=no, so its pinch gesture is refused
+// here, as is any two-finger move that is not on a fader or pan (two
+// faders at once must still work) and Ctrl-wheel on a desktop trackpad.
+for (const type of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(type, (e) => e.preventDefault(), { passive: false });
+}
+document.addEventListener(
+  "touchmove",
+  (e) => {
+    if (e.touches.length > 1 && e.cancelable) e.preventDefault();
+  },
+  { passive: false },
+);
+document.addEventListener("dblclick", (e) => e.preventDefault());
+document.addEventListener(
+  "wheel",
+  (e) => {
+    if (e.ctrlKey) e.preventDefault();
+  },
+  { passive: false },
+);
+
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") active().start();
+  else for (const v of views) v.view.stop();
+});
+
+setDrawer(false);
+show(current);
+renderStatus();

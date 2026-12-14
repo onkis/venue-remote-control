@@ -1,0 +1,7 @@
+The font files in this directory are Latin subsets, as served by Google
+Fonts, of:
+
+  Barlow Condensed (weights 500 and 600): see OFL-Barlow.txt
+  Inter (variable, weights 400 to 700):   see OFL-Inter.txt
+
+Both are licensed under the SIL Open Font License, Version 1.1.

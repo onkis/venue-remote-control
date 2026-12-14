@@ -1,0 +1,396 @@
+// Unit tests for the pure functions in meters.js and ws.js. Open
+// /test.html to run them in a browser; `go test ./internal/web` also
+// runs them when node is installed.
+
+import { ease, peakHold, litSegments, segmentZone, meterDb, groupStrips, layout, layoutDefaults } from "./meters.js";
+import { nextDelay, silentTooLong, idleLimit } from "./ws.js";
+import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
+import { ControlStore } from "./controls.js";
+import { sortStrips, stripOf, sendOf } from "./mix.js";
+
+function eq(got, want, what) {
+  const g = JSON.stringify(got);
+  const w = JSON.stringify(want);
+  if (g !== w) throw new Error(`${what}: got ${g}, want ${w}`);
+}
+
+function near(got, want, tol, what) {
+  if (!(Math.abs(got - want) <= tol)) throw new Error(`${what}: got ${got}, want ${want} ± ${tol}`);
+}
+
+function ok(cond, what) {
+  if (!cond) throw new Error(what);
+}
+
+const range = (kind, from, to) => Array.from({ length: to - from + 1 }, (_, i) => `${kind}.${from + i}`);
+const demoStrips = [...range("in", 1, 38), ...range("fx", 1, 8), ...range("aux", 1, 16), ...range("group", 1, 8), "main.l", "main.r"];
+
+export const tests = [
+  ["ease rises fast and falls slowly", () => {
+    const up = ease(0, 1, 16);
+    const down = 1 - ease(1, 0, 16);
+    ok(up > 0.3, `one frame of attack only reached ${up}`);
+    ok(down < 0.1, `one frame of release already fell ${down}`);
+    ok(up > down * 3, "attack should be several times faster than release");
+  }],
+  ["ease never passes the target and settles on it", () => {
+    let v = 0;
+    for (let i = 0; i < 200; i++) {
+      v = ease(v, 0.6, 16);
+      ok(v <= 0.6, `overshot to ${v}`);
+    }
+    near(v, 0.6, 1e-6, "after 3 s");
+    v = 1;
+    for (let i = 0; i < 400; i++) {
+      v = ease(v, 0.2, 16);
+      ok(v >= 0.2, `undershot to ${v}`);
+    }
+    near(v, 0.2, 1e-6, "falling for 6 s");
+    v = 1;
+    for (let i = 0; i < 180; i++) v = ease(v, 0, 16);
+    eq(v, 0, "a meter falling to silence reaches exactly 0 within 3 s");
+    eq(litSegments(v, 100), 0, "and then lights nothing");
+  }],
+  ["ease gives the same result at any frame rate", () => {
+    let a = 1;
+    for (let i = 0; i < 12; i++) a = ease(a, 0, 1000 / 120); // 100 ms at 120 Hz
+    let b = 1;
+    for (let i = 0; i < 3; i++) b = ease(b, 0, 1000 / 30); // 100 ms at 30 Hz
+    near(a, b, 1e-9, "120 Hz against 30 Hz");
+    eq(ease(0.5, 1, 0), 0.5, "no time, no movement");
+  }],
+  ["peakHold holds the highest level, then falls to the input", () => {
+    let s = peakHold(undefined, 0.8, 0);
+    eq(s.value, 0.8, "start");
+    s = peakHold(s, 0.2, 500);
+    eq(s.value, 0.8, "held at 0.5 s");
+    s = peakHold(s, 0.2, 1500);
+    eq(s.value, 0.8, "still held at exactly the hold time");
+    s = peakHold(s, 0.2, 2000);
+    near(s.value, 0.8 - 0.7 * 0.5, 1e-9, "0.5 s into the fall");
+    s = peakHold(s, 0.2, 2100);
+    near(s.value, 0.8 - 0.7 * 0.6, 1e-9, "fall continues from the last call, not from the start");
+    s = peakHold(s, 0.2, 9000);
+    eq(s.value, 0.2, "never below the input");
+  }],
+  ["peakHold restarts the hold on a new high", () => {
+    let s = peakHold(undefined, 0.5, 0);
+    s = peakHold(s, 0.9, 1000);
+    eq([s.value, s.at], [0.9, 1000], "a higher level takes over");
+    s = peakHold(s, 0.1, 2400);
+    eq(s.value, 0.9, "held 1.4 s after the new high");
+    s = peakHold(s, 0.9, 2450);
+    eq(s.at, 2450, "an equal level renews the hold");
+    eq(peakHold(undefined, 7, 0).value, 1, "input is clamped to 1");
+    eq(peakHold(undefined, -1, 0).value, 0, "and to 0");
+  }],
+  ["litSegments lights one segment for any signal", () => {
+    eq(litSegments(0, 40), 0, "silence");
+    eq(litSegments(0.001, 40), 1, "a trace of signal");
+    eq(litSegments(0.5, 40), 20, "half");
+    eq(litSegments(1, 40), 40, "full");
+    eq(litSegments(3, 40), 40, "over full");
+    eq(litSegments(-1, 40), 0, "negative");
+  }],
+  ["segmentZone is green below 0 dB and yellow above, with no red", () => {
+    const zones = Array.from({ length: 20 }, (_, i) => segmentZone(i, 20));
+    eq(zones.filter((z) => z === "red").length, 0, "red segments of 20");
+    eq(zones.filter((z) => z === "yellow").length, 6, "yellow segments of 20");
+    eq([zones[0], zones[13], zones[14], zones[19]], ["green", "green", "yellow", "yellow"], "order");
+  }],
+  ["meterDb follows the console's printed scale", () => {
+    eq([meterDb(0), meterDb(0.701), meterDb(1), meterDb(2), meterDb(-1)], [-60, 0, 15, 15, -60], "ends and 0 dB");
+    near(meterDb(0.85), 5.97, 0.05, "between +3 and +9");
+    near(meterDb(0.754), 1.59, 0.05, "the Acoustic channel's bar, read as about +1.5 on the console");
+    near(meterDb(0.25), -25.1, 0.1, "between -30 and -21");
+  }],
+  ["groupStrips makes banks of eight with labels", () => {
+    const g = groupStrips(demoStrips);
+    eq(g.map((x) => x.label), ["CH 1–8", "CH 9–16", "CH 17–24", "CH 25–32", "CH 33–38", "FX", "AUX 1–8", "AUX 9–16", "GRP", "MAIN"], "labels");
+    eq(g.map((x) => x.strips.length), [8, 8, 8, 8, 6, 8, 8, 8, 8, 2], "sizes");
+    eq(g[9].strips.map((s) => s.label), ["L", "R"], "main");
+    eq(g[4].strips[5], { id: "in.38", label: "38" }, "last channel");
+    eq(new Set(g.map((x) => x.key)).size, g.length, "keys are unique");
+    eq(groupStrips(["in.1", "what.3", "fx.1"]).length, 2, "unknown kinds are left out");
+    eq(groupStrips([]), [], "nothing in, nothing out");
+    const outs = groupStrips([...range("aux", 1, 16), ...range("pq", 1, 8), ...range("matrix", 1, 8), ...range("group", 1, 8), "main.l", "main.c", "main.r"]);
+    eq(outs.map((x) => x.label), ["AUX 1–8", "AUX 9–16", "PQ", "MTX", "GRP", "MAIN"], "the real console's Outputs page");
+    eq(outs[5].strips.map((s) => s.label), ["L", "C", "R"], "main left, centre, right");
+  }],
+  ["layout fits a wide screen in one row", () => {
+    const g = groupStrips(demoStrips);
+    const p = layout(g, 1600, 700);
+    eq(p.cells.length, 72, "cells");
+    eq(new Set(p.cells.map((c) => c.top)).size, 1, "rows");
+    eq(p.height, 700, "height");
+    ok(p.cell >= layoutDefaults.minCell, `cell ${p.cell} is under the minimum`);
+    const last = p.cells[71];
+    ok(last.x + last.w <= 1600, "the last strip runs off the right edge");
+    ok(p.cells[0].x >= 0, "the first strip starts off the left edge");
+    for (let i = 1; i < p.cells.length; i++) ok(p.cells[i].x >= p.cells[i - 1].x + p.cells[i - 1].w, `strips ${i - 1} and ${i} overlap`);
+    ok(p.cells[0].h > 500, "meters should use the height");
+  }],
+  ["layout wraps on a phone and may grow taller than the screen", () => {
+    const g = groupStrips(demoStrips);
+    const p = layout(g, 375, 600);
+    const tops = [...new Set(p.cells.map((c) => c.top))];
+    ok(tops.length >= 4, `only ${tops.length} rows at 375 px`);
+    ok(p.height >= tops.length * layoutDefaults.minRowH, "rows are shorter than the minimum");
+    ok(p.height > 600, "should need scrolling");
+    for (const c of p.cells) ok(c.x >= 0 && c.x + c.w <= 375, `${c.id} is outside the screen`);
+    ok(p.cell >= layoutDefaults.minCell, `cell ${p.cell} is under the minimum`);
+    // No bank is split across rows.
+    for (const bank of g) {
+      const rows = new Set(p.cells.filter((c) => bank.strips.some((s) => s.id === c.id)).map((c) => c.top));
+      eq(rows.size, 1, `rows used by ${bank.label}`);
+    }
+    eq(p.labels.length, g.length, "one label per bank");
+  }],
+  ["layout spreads strips evenly over the rows", () => {
+    const p = layout(groupStrips(demoStrips), 1024, 700);
+    const perRow = {};
+    for (const c of p.cells) perRow[c.top] = (perRow[c.top] || 0) + 1;
+    const counts = Object.values(perRow);
+    eq(counts.length, 2, "rows at 1024 px");
+    ok(Math.min(...counts) >= 30, `rows are lopsided: ${counts}`);
+  }],
+  ["layout of one bank uses wide meters, and of nothing is empty", () => {
+    const g = groupStrips(demoStrips).slice(0, 1);
+    const p = layout(g, 1024, 700, { maxCell: 96 });
+    eq(p.cell, 96, "cell");
+    eq(layout([], 1024, 700).cells, [], "no strips");
+  }],
+  ["a socket silent past the limit is given up on", () => {
+    eq([silentTooLong(1000, 1000 + idleLimit), silentTooLong(1000, 1001 + idleLimit), silentTooLong(0, 2500)], [false, true, false], "silentTooLong");
+    ok(idleLimit >= 3 * 2000, "the limit allows three missed 2 s heartbeats");
+  }],
+  ["nextDelay doubles up to five seconds", () => {
+    eq([nextDelay(500), nextDelay(1000), nextDelay(4000), nextDelay(5000)], [1000, 2000, 5000, 5000], "delays");
+  }],
+];
+
+// A ControlStore with a clock and timers the test drives by hand.
+function harness(opts = {}) {
+  const h = { t: 0, sent: [], timers: [], up: true, changed: [], errors: [] };
+  h.store = new ControlStore({
+    interval: 100,
+    send: (m) => (h.up ? (h.sent.push(m), true) : false),
+    now: () => h.t,
+    setTimer: (fn, ms) => {
+      const timer = { fn, at: h.t + ms };
+      h.timers.push(timer);
+      return timer;
+    },
+    clearTimer: (timer) => {
+      h.timers = h.timers.filter((x) => x !== timer);
+    },
+    ...opts,
+  });
+  h.store.onchange = (id) => h.changed.push(id);
+  h.store.onerror = (id, message) => h.errors.push(id + ": " + message);
+  // advance moves the clock, firing timers that come due.
+  h.advance = (ms) => {
+    const end = h.t + ms;
+    for (;;) {
+      const next = h.timers.filter((x) => x.at <= end).sort((a, b) => a.at - b.at)[0];
+      if (!next) break;
+      h.timers = h.timers.filter((x) => x !== next);
+      h.t = next.at;
+      next.fn();
+    }
+    h.t = end;
+  };
+  h.values = () => h.sent.map((m) => m.value);
+  h.store.load({ "in.6.fader": { id: "in.6.fader", value: -8.1 }, "in.6.mute": { id: "in.6.mute", value: false } });
+  return h;
+}
+
+tests.push(
+  ["fader scale: marks are evenly spaced and convert both ways", () => {
+    MARKS.forEach((db, i) => {
+      const pos = 1 - i / (MARKS.length - 1);
+      eq(posToDb(pos), db, `dB at mark ${i}`);
+      near(dbToPos(db), pos, 1e-9, `position of ${db} dB`);
+    });
+    eq(posToDb(0.005), OFF, "the very bottom is off");
+    eq(posToDb(-1), OFF, "below the bottom");
+    eq(posToDb(2), 12, "above the top");
+    eq(dbToPos(-1000), 0, "far below the scale");
+    eq(dbToPos(50), 1, "above the scale");
+    eq(dbToPos(undefined), 0, "no value");
+  }],
+  ["fader scale: every position round-trips to within a tenth of a dB", () => {
+    for (let i = 0; i <= 2000; i++) {
+      const pos = i / 2000;
+      const db = posToDb(pos);
+      eq(Math.round(db * 10) / 10, db, `posToDb(${pos}) is rounded to a tenth`);
+      if (db === OFF) continue;
+      near(posToDb(dbToPos(db)), db, 0.1001, `round trip at ${pos}`);
+    }
+    for (let i = 1; i <= 2000; i++) ok(posToDb(i / 2000) >= posToDb((i - 1) / 2000), `scale goes down at ${i / 2000}`);
+    near(posToDb(dbToPos(-8.1)), -8.1, 1e-9, "-8.1 dB");
+    near(posToDb(dbToPos(-63.5)), -63.5, 1e-9, "-63.5 dB, below the -40 mark");
+  }],
+  ["readouts", () => {
+    eq([formatDb(3), formatDb(0), formatDb(-8.1), formatDb(OFF), formatDb(-0.04), formatDb(undefined)], ["+3.0", "0.0", "-8.1", "-∞", "0.0", ""], "formatDb");
+    eq([formatDb(-8.1, true), formatDb(OFF, true)], ["≈-8.1", "-∞"], "approximate values");
+    eq(MARKS.map(formatMark), ["+12", "+6", "0", "-5", "-10", "-20", "-40", "∞"], "scale marks");
+    eq([formatPan(0), formatPan(-100), formatPan(37), formatPan(undefined)], ["C", "L100", "R37", ""], "formatPan");
+  }],
+  ["dragging moves by the finger's travel, a quarter as far in FINE", () => {
+    near(dragPos(0.5, 100, 400), 0.75, 1e-9, "up 100 px of 400");
+    near(dragPos(0.5, -100, 400), 0.25, 1e-9, "down 100 px");
+    near(dragPos(0.5, 100, 400, true), 0.5625, 1e-9, "fine");
+    eq([dragPos(0.9, 500, 400), dragPos(0.1, -500, 400)], [1, 0], "stops at the ends");
+    eq(dragPos(0.5, 100, 0), 0.5, "no travel, no movement");
+    eq([dragPan(0, 50, 100), dragPan(0, -25, 100), dragPan(0, 50, 100, true), dragPan(90, 50, 100)], [100, -50, 25, 100], "pan");
+  }],
+  ["a held control shows the finger's value, not the console's", () => {
+    const h = harness();
+    eq(h.store.value("in.6.fader"), -8.1, "at rest");
+    ok(h.store.grab("in.6.fader"), "grab");
+    h.store.move("in.6.fader", -5);
+    h.store.change({ id: "in.6.fader", value: -7.4 }); // the console's read-back
+    eq(h.store.value("in.6.fader"), -5, "while held");
+    ok(h.store.held("in.6.fader"), "held");
+  }],
+  ["after release it keeps the user's value until the server answers", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -5);
+    h.store.release("in.6.fader");
+    const seq = h.sent[h.sent.length - 1].seq;
+    h.store.change({ id: "in.6.fader", value: -6.2 }); // an older value, late
+    eq(h.store.value("in.6.fader"), -5, "waiting for the ack");
+    ok(h.store.pending("in.6.fader"), "pending");
+    h.store.reply({ type: "ack", seq, id: "in.6.fader", value: -5 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-5, false], "acked");
+    h.store.change({ id: "in.6.fader", value: -4.9, approx: true });
+    eq([h.store.value("in.6.fader"), h.store.approx("in.6.fader")], [-4.9, true], "then the console's value shows again");
+  }],
+  ["answers to older requests are ignored", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -5); // sent
+    h.advance(100);
+    h.store.move("in.6.fader", -3); // sent
+    h.store.release("in.6.fader");
+    eq(h.values(), [-5, -3], "sent");
+    h.store.reply({ type: "ack", seq: h.sent[0].seq, id: "in.6.fader", value: -5 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-3, true], "after the first ack");
+    h.store.reply({ type: "ack", seq: h.sent[0].seq, id: "in.6.fader", superseded: true });
+    eq(h.store.pending("in.6.fader"), true, "a superseded ack of an old request changes nothing");
+    h.store.reply({ type: "ack", seq: h.sent[1].seq, id: "in.6.fader", value: -3 });
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-3, false], "after the last ack");
+  }],
+  ["an error puts the console's value back and reports it", () => {
+    const h = harness();
+    h.store.tap("in.6.mute", true);
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [true, true], "optimistic");
+    h.store.reply({ type: "error", seq: h.sent[0].seq, id: "in.6.mute", message: "the screen did not respond" });
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [false, false], "reverted");
+    eq(h.errors, ["in.6.mute: the screen did not respond"], "reported");
+  }],
+  ["the send throttle: first move at once, then one per interval, then the last", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    for (let i = 1; i <= 25; i++) {
+      h.store.move("in.6.fader", -i); // a move every 10 ms for 250 ms
+      h.advance(10);
+    }
+    // Sends at 0, 100 and 200 ms, each with the newest value by then.
+    eq(h.sent.map((m) => m.value), [-1, -10, -20], "while dragging");
+    h.store.release("in.6.fader");
+    eq(h.values(), [-1, -10, -20, -25], "release sends the final value");
+    h.advance(1000);
+    eq(h.values().length, 4, "nothing more afterwards");
+    eq(h.timers.length, 0, "no timer left running");
+  }],
+  ["the send throttle: nothing is sent twice, or when nothing moved", () => {
+    const h = harness();
+    h.store.grab("in.6.fader");
+    h.store.release("in.6.fader");
+    eq(h.sent.length, 0, "a touch with no movement");
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -8.1);
+    eq(h.sent.length, 0, "a move to the same value");
+    h.store.move("in.6.fader", -4);
+    h.store.release("in.6.fader");
+    eq(h.values(), [-4], "the value already sent is not repeated on release");
+    h.store.grab("in.6.fader");
+    h.advance(30);
+    h.store.move("in.6.fader", -2); // 30 ms after the last send: waits
+    eq(h.values(), [-4], "inside the interval");
+    h.advance(70);
+    eq(h.values(), [-4, -2], "sent when the interval is up, while still held");
+  }],
+  ["read-only and unknown controls cannot be changed", () => {
+    const h = harness();
+    eq([h.store.grab("in.9.fader"), h.store.tap("in.9.mute", true)], [false, false], "unknown control");
+    h.store.readOnly = true;
+    eq([h.store.grab("in.6.fader"), h.store.tap("in.6.mute", true)], [false, false], "read-only");
+    eq(h.sent.length, 0, "nothing sent");
+    eq(h.store.value("in.6.mute"), false, "value unchanged");
+    h.store.readOnly = false;
+    h.store.writable = ["fx"];
+    eq([h.store.grab("in.6.fader"), h.store.canWrite("in.6.mute")], [false, false], "group not writable");
+    h.store.writable = ["in", "fx"];
+    eq(h.store.canWrite("in.6.mute"), true, "group writable");
+  }],
+  ["a name kept from the last run is unconfirmed until the console gives it", () => {
+    const h = harness();
+    h.store.change({ id: "in.6.name", value: "Hat", from: "cache" });
+    eq([h.store.value("in.6.name"), h.store.unconfirmed("in.6.name")], ["Hat", true], "from the cache");
+    h.store.change({ id: "in.6.name", value: "Hat", from: "console" });
+    eq(h.store.unconfirmed("in.6.name"), false, "read from the console");
+    eq(h.store.unconfirmed("in.9.name"), false, "unknown control");
+  }],
+  ["with the server gone, changes do not stick", () => {
+    const h = harness();
+    h.up = false;
+    h.store.grab("in.6.fader");
+    h.store.move("in.6.fader", -3);
+    eq(h.store.value("in.6.fader"), -3, "shown while held");
+    h.store.release("in.6.fader");
+    eq([h.store.value("in.6.fader"), h.store.pending("in.6.fader")], [-8.1, false], "back to the console's value");
+    h.up = true;
+    h.store.tap("in.6.mute", true);
+    h.store.disconnected();
+    eq([h.store.value("in.6.mute"), h.store.pending("in.6.mute")], [false, false], "a lost connection drops what was pending");
+  }],
+  ["a request never answered stops being pending", () => {
+    const h = harness();
+    h.store.tap("in.6.mute", true);
+    h.advance(9000);
+    ok(h.store.pending("in.6.mute"), "still waiting at 9 s");
+    h.advance(2000);
+    eq([h.store.pending("in.6.mute"), h.store.value("in.6.mute")], [false, false], "given up at 11 s");
+  }],
+  ["a new state forgets controls that are gone", () => {
+    const h = harness();
+    h.store.load({ "in.7.fader": { id: "in.7.fader", value: 0 } });
+    eq(h.store.ids(), ["in.7.fader"], "ids");
+    eq(h.store.has("in.6.fader"), false, "gone");
+  }],
+  ["strips sort by kind then number", () => {
+    eq(sortStrips(["vca.1", "in.10", "fx.2", "in.2", "main", "aux.1", "group.3", "matrix.1", "pq.2"]), ["in.2", "in.10", "fx.2", "aux.1", "pq.2", "matrix.1", "group.3", "vca.1"], "order, with the master left out");
+    eq([stripOf("in.6.fader"), stripOf("main.mute")], [["in.6", "fader"], ["main", "mute"]], "stripOf");
+  }],
+  ["send ids split into strip, aux and part", () => {
+    eq(sendOf("in.6.send.3.level"), { strip: "in.6", aux: 3, part: "level" }, "level");
+    eq(sendOf("in.25.send.16.pre"), { strip: "in.25", aux: 16, part: "pre" }, "pre");
+    eq([sendOf("in.6.fader"), sendOf("aux.3.fader"), sendOf("in.6.send.3.gain"), sendOf("fx.1.send.3.on")], [null, null, null, null], "others");
+  }],
+);
+
+// run runs every test and returns [{ name, error }]; error is "" on a pass.
+export function run() {
+  return tests.map(([name, fn]) => {
+    try {
+      fn();
+      return { name, error: "" };
+    } catch (e) {
+      return { name, error: String(e.message || e) };
+    }
+  });
+}

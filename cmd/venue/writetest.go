@@ -1,0 +1,169 @@
+package main
+
+import (
+	"context"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/onkis/venue-remote-control/internal/mixer"
+)
+
+// writeTestCmd is spec 30's acceptance run: many mute and fader sets on
+// one spare channel of the real console, timed, then put back.
+func writeTestCmd() *cobra.Command {
+	var channel, count, aux int
+	var stripID string
+	cmd := &cobra.Command{
+		Use:   "write-test",
+		Short: "Time mute and fader sets on one spare channel of the console, then put it back",
+		Long: "Sets the channel's mute and fader many times and checks each on the screen.\n" +
+			"The channel's audio is muted, unmuted and moved between -20 and -30 dB while it runs:\n" +
+			"use a channel nothing is listening to. The mute and fader are put back at the end\n" +
+			"(the fader to within a pixel of the console's small fader, about 0.7 dB).",
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if channel >= 1 && stripID == "" {
+				stripID = mixer.StripID("in", channel)
+			}
+			if stripID == "" {
+				return fmt.Errorf("--channel or --strip is required: the spare strip to test on")
+			}
+			out := cmd.OutOrStdout()
+			live, _, err := liveMixer(cmd)
+			if err != nil {
+				return err
+			}
+			defer live.Close()
+			ctx, cancel := context.WithTimeout(cmd.Context(), 10*time.Minute)
+			defer cancel()
+
+			muteID, faderID := stripID+".mute", stripID+".fader"
+			// A strip is read only once the console shows its page.
+			page := mixer.PageOutputs
+			if g := strings.SplitN(stripID, ".", 2)[0]; g == "in" || g == "fx" {
+				page = mixer.PageInputs
+			}
+			if err := live.Set(ctx, mixer.PageControl, page); err != nil {
+				return err
+			}
+			var mute0, fader0 mixer.Control
+			for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+				st := live.State()
+				var ok1, ok2 bool
+				mute0, ok1 = st.Controls[muteID]
+				fader0, ok2 = st.Controls[faderID]
+				if ok1 && ok2 {
+					break
+				}
+				if time.Now().After(deadline) {
+					return fmt.Errorf("%s was not read from the console within 20 s (status: %+v)", stripID, st.Status)
+				}
+			}
+			if aux > 0 {
+				return sendTest(ctx, cmd, live, channel, aux, count)
+			}
+			fmt.Fprintf(out, "%s starts with mute %v, fader %v\n", stripID, mute0.Value, fader0.Value)
+			// Put the channel back whatever happens, on a fresh context.
+			defer func() {
+				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer rcancel()
+				e1 := live.Set(rctx, faderID, fader0.Value)
+				e2 := live.Set(rctx, muteID, mute0.Value)
+				fmt.Fprintf(out, "put back: fader %v (%v), mute %v (%v)\n", fader0.Value, errText(e1), mute0.Value, errText(e2))
+			}()
+
+			run := func(what, id string, value func(i int) any) {
+				var took []time.Duration
+				failed := 0
+				for i := 0; i < count; i++ {
+					start := time.Now()
+					if err := live.Set(ctx, id, value(i)); err != nil {
+						failed++
+						fmt.Fprintf(out, "  %s set %d (%v) failed: %v\n", what, i+1, value(i), err)
+						continue
+					}
+					took = append(took, time.Since(start))
+				}
+				if len(took) == 0 {
+					fmt.Fprintf(out, "%s: 0/%d reached the requested state\n", what, count)
+					return
+				}
+				sort.Slice(took, func(a, b int) bool { return took[a] < took[b] })
+				ms := func(d time.Duration) int64 { return d.Milliseconds() }
+				fmt.Fprintf(out, "%s: %d/%d reached the requested state; p50 %d ms, p90 %d ms, max %d ms\n", what, count-failed, count,
+					ms(took[len(took)/2]), ms(took[len(took)*9/10]), ms(took[len(took)-1]))
+			}
+			start := mute0.Value == true
+			run("mute", muteID, func(i int) any { return (i%2 == 0) != start }) // every set is a real change
+			run("fader", faderID, func(i int) any { return -20.0 - float64(i%11) })
+			return nil
+		},
+	}
+	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
+	cmd.Flags().StringVar(&stripID, "strip", "", "a strip other than an input channel, such as aux.12 or vca.8")
+	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on the fader between sets")
+	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
+	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
+	cmd.Flags().IntVar(&aux, "aux", 0, "with --channel: test the channel's send to this aux instead of its mute and fader")
+	return cmd
+}
+
+func errText(err error) string {
+	if err == nil {
+		return "ok"
+	}
+	return err.Error()
+}
+
+// sendTest is spec 32's acceptance run: ON, PRE and level sets of one
+// send of a spare channel, timed, then put back.
+func sendTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channel, aux, count int) error {
+	out := cmd.OutOrStdout()
+	if channel < 1 {
+		return fmt.Errorf("--aux needs --channel")
+	}
+	onID, preID, levelID := mixer.SendID(channel, aux, "on"), mixer.SendID(channel, aux, "pre"), mixer.SendID(channel, aux, "level")
+	if err := live.ReadSends(ctx, channel); err != nil {
+		return err
+	}
+	st := live.State()
+	on0, pre0, level0 := st.Controls[onID], st.Controls[preID], st.Controls[levelID]
+	fmt.Fprintf(out, "send %d of channel %d starts on %v, pre %v, level %v (approx %v)\n", aux, channel, on0.Value, pre0.Value, level0.Value, level0.Approx)
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer rcancel()
+		e1 := live.Set(rctx, levelID, level0.Value)
+		e2 := live.Set(rctx, onID, on0.Value)
+		e3 := live.Set(rctx, preID, pre0.Value)
+		fmt.Fprintf(out, "put back: level %v (%v), on %v (%v), pre %v (%v)\n", level0.Value, errText(e1), on0.Value, errText(e2), pre0.Value, errText(e3))
+	}()
+	run := func(what, id string, value func(i int) any) {
+		var took []time.Duration
+		failed := 0
+		for i := 0; i < count; i++ {
+			start := time.Now()
+			if err := live.Set(ctx, id, value(i)); err != nil {
+				failed++
+				fmt.Fprintf(out, "  %s set %d (%v) failed: %v\n", what, i+1, value(i), err)
+				continue
+			}
+			took = append(took, time.Since(start))
+		}
+		if len(took) == 0 {
+			fmt.Fprintf(out, "%s: 0/%d reached the requested state\n", what, count)
+			return
+		}
+		sort.Slice(took, func(a, b int) bool { return took[a] < took[b] })
+		fmt.Fprintf(out, "%s: %d/%d reached the requested state; p50 %d ms, p90 %d ms, max %d ms\n", what, count-failed, count,
+			took[len(took)/2].Milliseconds(), took[len(took)*9/10].Milliseconds(), took[len(took)-1].Milliseconds())
+	}
+	run("level", levelID, func(i int) any { return []float64{-20, -10, -3.6, 0, 6, -30, -60, mixer.FaderOff, 12, -5}[i%10] })
+	fmt.Fprintf(out, "level now reads %v\n", live.State().Controls[levelID].Value)
+	run("on", onID, func(i int) any { return (i%2 == 0) != (on0.Value == true) })
+	run("pre", preID, func(i int) any { return (i%2 == 0) != (pre0.Value == true) })
+	return nil
+}

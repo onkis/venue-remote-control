@@ -1,0 +1,94 @@
+in.1	Kick
+in.2	top
+in.3	bot
+in.4	tom1
+in.5	tom2
+in.6	Hat
+in.7	Ride
+in.8	Oh
+in.9	Bass DI
+in.10	Acoustic
+in.11	Stereo Electric
+in.12	Elec1
+in.13	Aco2
+in.14	Keys Stereo
+in.15	Stems
+in.16	Synth
+in.17	Prophecy
+in.18	HH
+in.19	Leader
+in.20	Vox 1
+in.21	Vox2
+in.22	Vox 3
+in.23	Godwin
+in.24	Pastor2
+in.25	Ch 25
+in.26	Baptism
+in.27	Click
+in.28	Ipod
+in.29	PROJ
+in.30	RoomMicR
+in.31	Room Mics
+in.32	ProToolsMon
+in.33	ProToolsStream
+in.34	MD
+in.35	Drums
+in.36	Signal
+in.37	Keys H
+in.38	Keys L
+fx.1	Vox Verb
+fx.2	RVerb
+fx.3	Snare
+fx.4	Slap
+fx.5	M-One
+fx.6	Drum Verb
+fx.7	FX 7
+fx.8	FX 8
+aux.1	Subs
+aux.2	Vox Verb
+aux.3	RVerb
+aux.4	Snare Verb
+aux.5	Slap Dly
+aux.6	M-One
+aux.7	Balcmix
+aux.8	Keys
+aux.9	Drums L
+aux.10	Drums R
+aux.11	Perc
+aux.12	Stems
+aux.13	Synth
+aux.14	Room Mics
+aux.15	Drum Verb
+aux.16	Room/Pastor
+pq.1	PQ 1
+pq.2	PQ 2
+pq.3	PQ 3
+pq.4	PQ 4
+pq.5	PQ 5
+pq.6	PQ 6
+pq.7	PQ 7
+pq.8	PQ 8
+matrix.1	Hall
+matrix.2	Digial Recorder
+matrix.3	Video L
+matrix.4	Video R
+matrix.5	M[tx] 5
+matrix.6	M[tx] 6
+matrix.7	Mains
+matrix.8	Balcony
+group.1	Grp 1
+group.2	Drums Comp
+group.3	Grp 3
+group.4	Keys
+group.5	Guitars
+group.6	Vox
+group.7	Speaking
+group.8	Grp 8
+vca.1	ipod
+vca.2	vox
+vca.3	drums
+vca.4	keys
+vca.5	Guitar
+vca.6	Baptismal
+vca.7	band
+vca.8	[fx]
