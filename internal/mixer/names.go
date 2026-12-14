@@ -13,7 +13,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/strip"
 )
 
 // NamesSweep is the control that starts a sweep of the strip names on

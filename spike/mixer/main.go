@@ -13,8 +13,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/config"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/config"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 var (

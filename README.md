@@ -30,7 +30,7 @@ VENUE 3 consoles have no control API. What they do have is ECx Ethernet Control,
 Build it from source:
 
 ```
-git clone https://github.com/OWNER/venue-remote-control
+git clone https://github.com/onkis/venue-remote-control
 cd venue-remote-control
 go build -o bin/venue ./cmd/venue
 ```

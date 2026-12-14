@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 var bg = context.Background()

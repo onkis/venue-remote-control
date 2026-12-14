@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // Errors a write can end with besides a plain failure.

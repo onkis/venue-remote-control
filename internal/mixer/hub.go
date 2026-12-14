@@ -15,8 +15,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/text"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/text"
 )
 
 // Session is what the Hub needs from a console connection. *vnc.Client

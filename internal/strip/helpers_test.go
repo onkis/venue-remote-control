@@ -7,8 +7,8 @@ import (
 	"os"
 	"testing"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/strip"
 )
 
 const screens = "../../testdata/screens/3.1.1.286/"

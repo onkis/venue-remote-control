@@ -13,9 +13,9 @@ import (
 	"image/png"
 	"path"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/text"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/text"
 )
 
 //go:embed templates

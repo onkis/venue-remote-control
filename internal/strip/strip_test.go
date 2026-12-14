@@ -5,7 +5,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/strip"
 )
 
 func parse(t testing.TB, page, file string) []strip.Strip {

@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // stripX is the left edge of channel n's strip (1..48, FX = 49..56).

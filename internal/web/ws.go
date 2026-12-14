@@ -10,7 +10,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/mixer"
 )
 
 // Messages on /ws are JSON objects with a "type".

@@ -5,7 +5,7 @@ import (
 	"math"
 	"testing"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/strip"
 )
 
 func TestSendsOfChannel1(t *testing.T) {

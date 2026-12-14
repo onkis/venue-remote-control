@@ -8,10 +8,10 @@ import (
 	"math"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/text"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/text"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // Live is the Mixer for a real console. So far it mostly reads: each

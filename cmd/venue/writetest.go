@@ -9,7 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/mixer"
 )
 
 // writeTestCmd is spec 30's acceptance run: many mute and fader sets on

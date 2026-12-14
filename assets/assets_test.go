@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 func TestProfileAcceptsAllReferenceScreens(t *testing.T) {

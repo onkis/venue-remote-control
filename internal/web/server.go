@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/mixer"
 )
 
 //go:embed static

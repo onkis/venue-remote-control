@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // DryRun is a Session that plays recorded screenshots instead of talking

@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 // sender is a Live over recorded screens that reads and sets aux sends.

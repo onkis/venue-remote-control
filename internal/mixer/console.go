@@ -5,8 +5,8 @@ import (
 	"image"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // ScreenConsole is the Console for a real VENUE screen. It reads the

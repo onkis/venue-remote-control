@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 var pages = []string{"", PageInputs, "outputs"}

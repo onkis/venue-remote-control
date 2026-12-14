@@ -7,12 +7,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/config"
-	"github.com/mikeball/venue-remote-control/internal/mixer"
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/config"
+	"github.com/onkis/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // hubCheck is the spec 24 live check: run the real hub and console,

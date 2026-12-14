@@ -15,10 +15,10 @@ import (
 
 	"github.com/coder/websocket"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/mixer"
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // mmsg is any meter-feed message.

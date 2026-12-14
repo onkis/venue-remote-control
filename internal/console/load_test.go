@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 // The load fixtures were recorded on 2026-10-22 while Mike loaded

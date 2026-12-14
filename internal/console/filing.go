@@ -9,9 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/text"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/text"
 )
 
 // stepTimeout bounds each wait for the screen to respond to a click.

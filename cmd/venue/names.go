@@ -12,7 +12,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mikeball/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/mixer"
 )
 
 // namesCmd holds the commands for strip names.

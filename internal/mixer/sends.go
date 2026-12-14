@@ -15,8 +15,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/strip"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // Aux sends. The console shows a channel's sends only while that

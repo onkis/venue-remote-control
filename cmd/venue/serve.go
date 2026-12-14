@@ -16,12 +16,12 @@ import (
 
 	"github.com/spf13/cobra"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/config"
-	"github.com/mikeball/venue-remote-control/internal/mixer"
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
-	"github.com/mikeball/venue-remote-control/internal/web"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/config"
+	"github.com/onkis/venue-remote-control/internal/mixer"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/web"
 )
 
 // liveMixer connects to the console named in the env file. The

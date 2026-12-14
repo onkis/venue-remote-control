@@ -6,9 +6,9 @@ import (
 	"image"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/config"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/config"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // fkeys checks that F2 and F1 switch between the Outputs and Inputs

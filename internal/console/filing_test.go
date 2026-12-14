@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 const screens = "../../testdata/screens/3.1.1.286/"

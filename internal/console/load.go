@@ -8,7 +8,7 @@ import (
 	"image/draw"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/screen"
 )
 
 // showLine is the "Show: <folder>\<show> / <load time>" text under the

@@ -7,9 +7,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/mikeball/venue-remote-control/assets"
-	"github.com/mikeball/venue-remote-control/internal/screen"
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/assets"
+	"github.com/onkis/venue-remote-control/internal/screen"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 func newLive(t *testing.T, frames ...string) (*Live, *screen.DryRun) {

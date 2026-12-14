@@ -3,7 +3,7 @@ package mixer
 import (
 	"context"
 
-	"github.com/mikeball/venue-remote-control/internal/vnc"
+	"github.com/onkis/venue-remote-control/internal/vnc"
 )
 
 // LinkSource makes a *vnc.Link a Source. Put the console profile check
