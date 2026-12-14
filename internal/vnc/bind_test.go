@@ -30,7 +30,7 @@ func TestBindDialerConnectsThroughTheNamedInterface(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	c, err := DialWith(ctx, d, s.Addr(), "jesus")
+	c, err := DialWith(ctx, d, s.Addr(), "hunter2")
 	if err != nil {
 		t.Skipf("binding needs privileges on this system: %v", err)
 	}

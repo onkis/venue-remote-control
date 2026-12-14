@@ -15,7 +15,7 @@ func dialFake(t *testing.T, s *fakeServer) *Client {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	c, err := Dial(ctx, s.Addr(), "jesus")
+	c, err := Dial(ctx, s.Addr(), "hunter2")
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}

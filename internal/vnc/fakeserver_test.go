@@ -47,10 +47,10 @@ type keyEvent struct {
 }
 
 // fakeChallenge and fakeResponse are the openssl-derived vector for the
-// password "jesus" (see TestAuthResponse).
+// password "hunter2" (see TestAuthResponse).
 var (
 	fakeChallenge, _ = hex.DecodeString("000102030405060708090a0b0c0d0e0f")
-	fakeResponse, _  = hex.DecodeString("936d070be0a5baafde74612e73967b5d")
+	fakeResponse, _  = hex.DecodeString("ae2ffb6b2fdd58fb77567977d8d5ece4")
 )
 
 func newFakeServer(t *testing.T, w, h int) *fakeServer {

@@ -121,7 +121,7 @@ func serveCmd() *cobra.Command {
 	var seed uint64
 	cmd := &cobra.Command{
 		Use:   "serve",
-		Short: "Serve the mixer to browsers (read-only on a real console so far)",
+		Short: "Serve the mixer to browsers",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			out := cmd.OutOrStdout()

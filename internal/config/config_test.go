@@ -18,13 +18,13 @@ func writeEnv(t *testing.T, content string) string {
 func TestLoadReadsDotEnv(t *testing.T) {
 	t.Setenv("VENUE_VNC_ADDR", "")
 	t.Setenv("VENUE_VNC_PASSWORD", "")
-	path := writeEnv(t, "# console\nVENUE_VNC_ADDR=192.168.111.190:5900\nVENUE_VNC_PASSWORD=jesus\n")
+	path := writeEnv(t, "# console\nVENUE_VNC_ADDR=192.168.111.190:5900\nVENUE_VNC_PASSWORD=hunter2\n")
 
 	c, err := Load(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Addr != "192.168.111.190:5900" || c.Password != "jesus" {
+	if c.Addr != "192.168.111.190:5900" || c.Password != "hunter2" {
 		t.Errorf("got addr %q password %q", c.Addr, c.Password)
 	}
 }
@@ -32,7 +32,7 @@ func TestLoadReadsDotEnv(t *testing.T) {
 func TestEnvironmentOverridesDotEnv(t *testing.T) {
 	t.Setenv("VENUE_VNC_ADDR", "10.0.0.1:5900")
 	t.Setenv("VENUE_VNC_PASSWORD", "")
-	path := writeEnv(t, "VENUE_VNC_ADDR=192.168.111.190:5900\nVENUE_VNC_PASSWORD=jesus\n")
+	path := writeEnv(t, "VENUE_VNC_ADDR=192.168.111.190:5900\nVENUE_VNC_PASSWORD=hunter2\n")
 
 	c, err := Load(path)
 	if err != nil {

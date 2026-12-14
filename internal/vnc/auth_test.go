@@ -13,7 +13,7 @@ func TestAuthResponse(t *testing.T) {
 		password string
 		want     string
 	}{
-		{"short password is zero padded", "jesus", "936d070be0a5baafde74612e73967b5d"},
+		{"short password is zero padded", "hunter2", "ae2ffb6b2fdd58fb77567977d8d5ece4"},
 		{"long password is cut to 8 bytes", "password123", "b866924125c8eebb9debc1db61c538e2"},
 	}
 	challenge, _ := hex.DecodeString("000102030405060708090a0b0c0d0e0f")

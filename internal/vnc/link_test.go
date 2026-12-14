@@ -9,7 +9,7 @@ import (
 )
 
 func newLink(s *fakeServer) *Link {
-	return &Link{Addr: s.Addr(), Password: "jesus", DialTimeout: 2 * time.Second, Backoff: []time.Duration{40 * time.Millisecond}}
+	return &Link{Addr: s.Addr(), Password: "hunter2", DialTimeout: 2 * time.Second, Backoff: []time.Duration{40 * time.Millisecond}}
 }
 
 func mustClient(t *testing.T, l *Link) *Client {
@@ -98,7 +98,7 @@ func TestLinkBacksOffBetweenFailedAttempts(t *testing.T) {
 		t.Fatalf("inside second backoff: err = %v, dials = %d; want *DownError and 2 dials", err, l.Dials())
 	}
 
-	l.Password = "jesus"
+	l.Password = "hunter2"
 	time.Sleep(200 * time.Millisecond)
 	mustClient(t, l)
 	if l.Connects() != 1 {
