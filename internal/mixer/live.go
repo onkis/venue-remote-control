@@ -73,6 +73,10 @@ type Live struct {
 	seq      uint64
 	lastPage string
 	pageAt   time.Time // when lastPage was first seen
+	// snapshotsOnMain is whether the Snapshots page showed its MAIN
+	// sub-tab when last seen. False also means not seen yet.
+	snapshotsOnMain bool
+	snapshotPix     []byte // the status bar's last-recalled row as last published; owner goroutine only
 }
 
 // pageSettle is how long a page must have been showing before its band
@@ -92,8 +96,9 @@ var _ Mixer = (*Live)(nil)
 // ErrNoWrites is returned by Live.Set for a control it cannot change yet.
 var ErrNoWrites = errors.New("not built")
 
-// pageKeys are the console's own shortcuts for the two strip pages.
-var pageKeys = map[string]vnc.Key{PageInputs: vnc.KeyF1, PageOutputs: vnc.KeyF2}
+// pageKeys are the console's own shortcuts for its pages. They are not
+// in the manual; each was pressed on the console and the page watched.
+var pageKeys = map[string]vnc.Key{PageInputs: vnc.KeyF1, PageOutputs: vnc.KeyF2, PageSnapshots: vnc.KeyF4}
 
 // pageWait is how long a page may take to appear after its key. The
 // Outputs page took up to 1.6 s on the console.
@@ -197,6 +202,13 @@ func (l *Live) Set(ctx context.Context, id string, value any) error {
 		go l.SweepNames(context.Background()) // long; Status reports progress
 		return nil
 	}
+	if id == SnapshotStep {
+		v, err := CheckValue(id, value)
+		if err != nil {
+			return err
+		}
+		return l.stepSnapshot(ctx, v.(string))
+	}
 	if id != PageControl {
 		return l.set(ctx, id, value)
 	}
@@ -251,6 +263,10 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 	page := l.layout.Page(img)
 	if page != l.lastPage {
 		l.lastPage, l.pageAt = page, time.Now()
+	}
+	l.readSnapshot(t, img) // the status bar is on every page
+	if page == PageSnapshots {
+		l.snapshotsOnMain = l.layout.Snapshots.MainShowing(img)
 	}
 	slots := l.bands[page]
 	if slots == nil {

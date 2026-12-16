@@ -538,3 +538,31 @@ func TestBadPriorityIsRejected(t *testing.T) {
 		t.Error("no error for priority 7")
 	}
 }
+
+func TestVisitGoesStraightBackAndLeavesTheRestoreAlone(t *testing.T) {
+	sess := newFakeSess(PageInputs, 6)
+	h, _ := newHub(t, sess, Options{RestoreAfter: time.Hour})
+	if err := h.Do(bg, selectCmd(28)); err != nil { // leaves a restore to strip 6 pending
+		t.Fatal(err)
+	}
+	var during string
+	err := h.Do(bg, Command{Name: "visit", Priority: Write, Run: func(tn *Turn) error {
+		before := *h.restore
+		if err := tn.Visit("outputs", func() error { during, _ = sess.at(); return nil }); err != nil {
+			return err
+		}
+		if h.restore == nil || *h.restore != before || h.lastSet != (place{PageInputs, 28}) {
+			t.Errorf("after the visit: restore %+v, lastSet %+v", h.restore, h.lastSet)
+		}
+		return nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page, sel := sess.at(); during != "outputs" || page != PageInputs || sel != 28 {
+		t.Errorf("visited %q, now at %s/%d; want outputs, then inputs/28", during, page, sel)
+	}
+	if st := h.State().Status; st.Page == "outputs" {
+		t.Error("the status reported the visited page")
+	}
+}

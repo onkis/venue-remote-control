@@ -40,14 +40,15 @@ type Demo struct {
 	opt    DemoOptions
 	strips []string // strips with meters, in frame order
 
-	mu      sync.Mutex
-	queue   []*demoWrite
-	closed  bool
-	wake    chan struct{}
-	stop    chan struct{}
-	done    sync.WaitGroup
-	seq     uint64 // meter loop only
-	stopped sync.Once
+	mu       sync.Mutex
+	queue    []*demoWrite
+	closed   bool
+	snapshot int // index into demoSnapshots
+	wake     chan struct{}
+	stop     chan struct{}
+	done     sync.WaitGroup
+	seq      uint64 // meter loop only
+	stopped  sync.Once
 }
 
 type demoWrite struct {
@@ -150,6 +151,7 @@ func (d *Demo) seed() {
 		add("vca", i+1, name, 0, false, false) // VCAs have no meter
 	}
 	add("main", 0, "Main", 0, false, false)
+	d.set(SnapshotCurrent, demoSnapshots[0], FromConsole)
 	d.strips = append(d.strips, "main.l", "main.r")
 }
 
@@ -161,6 +163,9 @@ func (d *Demo) Set(ctx context.Context, id string, value any) error {
 	}
 	if id == NamesSweep {
 		return nil // the demo's names are always known
+	}
+	if id == SnapshotStep {
+		return d.stepSnapshot(v.(string))
 	}
 	if id == PageControl {
 		// The demo has every strip on every page; only the status changes.
@@ -200,6 +205,29 @@ func (d *Demo) Set(ctx context.Context, id string, value any) error {
 		// The writer skips it when it gets there.
 		return ctx.Err()
 	}
+}
+
+// demoSnapshots is the pretend show's snapshot list.
+var demoSnapshots = []string{"001 Walk In", "002 Song 1 Key E", "003 Song 2 Key D", "004 Welcome", "005 Song 3 Key G", "006 Message", "007 Response", "008 Walk Out"}
+
+// stepSnapshot moves to the next or previous pretend snapshot. Only
+// the name changes: the demo's snapshots hold no mix.
+func (d *Demo) stepSnapshot(dir string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.closed {
+		return ErrClosed
+	}
+	at := d.snapshot + 1
+	if dir == SnapshotPrev {
+		at = d.snapshot - 1
+	}
+	if at < 0 || at >= len(demoSnapshots) {
+		return noSnapshot(dir)
+	}
+	d.snapshot = at
+	d.set(SnapshotCurrent, demoSnapshots[at], FromClient)
+	return nil
 }
 
 type unknownControl struct{ id string }

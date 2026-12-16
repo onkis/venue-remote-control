@@ -319,7 +319,9 @@ func TestLiveIgnoresAHalfDrawnPageChange(t *testing.T) {
 			t.Fatalf("%s: frame %d for page %q was published", what, f.Seq, f.Page)
 		case <-time.After(2 * pageSettle):
 		}
-		if n := len(l.State().Controls); n != 0 {
+		st := l.State().Controls
+		delete(st, SnapshotCurrent) // the status bar is read on any page
+		if n := len(st); n != 0 {
 			t.Fatalf("%s: %d controls were read", what, n)
 		}
 	}

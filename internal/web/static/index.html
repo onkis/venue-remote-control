@@ -35,12 +35,18 @@
     <h2>Console page</h2>
     <div class="pages" role="group" aria-label="Console page"></div>
     <p>Changes the console's own screen.</p>
+    <div id="snap-box" hidden>
+      <h2>Snapshot</h2>
+      <div id="snap" role="group" aria-label="Snapshot">
+        <button id="snap-prev" type="button" title="Recall the previous snapshot on the console at once. It replaces the whole mix.">PREV</button>
+        <button id="snap-next" type="button" title="Recall the next snapshot on the console at once. It replaces the whole mix.">NEXT</button>
+      </div>
+    </div>
     <h2>Banks</h2>
     <div id="banks"></div>
     <div id="names-box" hidden>
       <h2>Names</h2>
-      <button id="read-names" type="button">READ NAMES</button>
-      <p>Selects each strip of this page on the console in turn to read its name and, for input channels, its aux sends.</p>
+      <button id="read-names" type="button" title="Selects each strip of this page on the console in turn to read its name and, for input channels, its aux sends.">READ NAMES</button>
     </div>
   </aside>
   <main id="view">

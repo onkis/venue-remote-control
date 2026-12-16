@@ -339,7 +339,7 @@ func TestHelloThenState(t *testing.T) {
 		t.Errorf("hello = %+v", hello)
 	}
 	st := c.next()
-	if st.Type != "state" || len(st.Controls) != 361+38*16*3 || !st.Status.Connected || st.Status.Stale {
+	if st.Type != "state" || len(st.Controls) != 362+38*16*3 || !st.Status.Connected || st.Status.Stale {
 		t.Errorf("state: type %q, %d controls, status %+v", st.Type, len(st.Controls), st.Status)
 	}
 	if got := st.Controls["in.28.name"].Value; got != "Ipod" {
@@ -668,5 +668,37 @@ func TestStatusCarriesNameSweepProgressAndSweepCanBeAsked(t *testing.T) {
 	body, _ := json.Marshal(statusBody{Status: mixer.Status{Connected: true, Page: mixer.PageInputs, NamesDone: 12, NamesTotal: 46}})
 	if !strings.Contains(string(body), `"names_done":12`) || !strings.Contains(string(body), `"names_total":46`) {
 		t.Errorf("status = %s", body)
+	}
+}
+
+func TestSnapshotStepRecallsAndReportsTheName(t *testing.T) {
+	d := demo(t, -1)
+	_, hs := serve(t, d, Options{Demo: true})
+	c := dial(t, hs)
+	c.greet()
+	c.set(1, mixer.SnapshotStep, mixer.SnapshotNext)
+	var acked, named bool
+	c.until("the ack and the new name", func(m msg) bool {
+		if m.Type == "ack" && m.Seq == 1 {
+			acked = true
+		}
+		for _, ch := range m.Changes {
+			if ch.ID == mixer.SnapshotCurrent && ch.Value == "002 Song 1 Key E" {
+				named = true
+			}
+		}
+		return acked && named
+	})
+	c.set(2, mixer.SnapshotStep, "first")
+	if m := c.until("the refusal", func(m msg) bool { return m.Type == "error" }); m.Seq != 2 {
+		t.Errorf("reply = %+v", m)
+	}
+
+	_, ro := serve(t, d, Options{ReadOnly: true})
+	c2 := dial(t, ro)
+	c2.greet()
+	c2.set(3, mixer.SnapshotStep, mixer.SnapshotNext)
+	if m := c2.until("the read-only refusal", func(m msg) bool { return m.Type == "error" }); !strings.Contains(m.Message, "read-only") {
+		t.Errorf("reply = %+v", m)
 	}
 }

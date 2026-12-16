@@ -128,14 +128,29 @@ func TestScreenConsoleSelectRefusesAStripThatDoesNotExist(t *testing.T) {
 	}
 }
 
-func TestScreenConsoleShowPageClicksTheTabSlowly(t *testing.T) {
+func TestScreenConsoleShowPagePressesThePageKey(t *testing.T) {
+	h, d, _ := realConsoleHub(t, "inputs.png", "outputs.png")
+	d.AdvanceOnKey(vnc.KeyF2)
+	if err := h.Do(bg, Command{Name: "outputs", Priority: Write, Run: func(tn *Turn) error { return tn.ShowPage("outputs") }}); err != nil {
+		t.Fatal(err)
+	}
+	want := screen.Action{Kind: "key", Key: vnc.KeyF2}
+	if a := d.Actions(); len(a) != 1 || a[0] != want {
+		t.Errorf("actions = %+v, want one %+v and no click", a, want)
+	}
+	if page := h.State().Status.Page; page != "outputs" {
+		t.Errorf("status page = %q, want outputs", page)
+	}
+}
+
+func TestScreenConsoleShowPageClicksTheTabSlowlyIfTheKeyDoesNothing(t *testing.T) {
 	h, d, _ := realConsoleHub(t, "inputs.png", "outputs.png")
 	if err := h.Do(bg, Command{Name: "outputs", Priority: Write, Run: func(tn *Turn) error { return tn.ShowPage("outputs") }}); err != nil {
 		t.Fatal(err)
 	}
-	want := screen.Action{Kind: "click", At: image.Pt(197, 28), Hold: vnc.HoldSlow}
-	if a := d.Actions(); len(a) != 1 || a[0] != want {
-		t.Errorf("actions = %+v, want one %+v", a, want)
+	want := []screen.Action{{Kind: "key", Key: vnc.KeyF2}, {Kind: "click", At: image.Pt(197, 28), Hold: vnc.HoldSlow}}
+	if a := d.Actions(); len(a) != 2 || a[0] != want[0] || a[1] != want[1] {
+		t.Errorf("actions = %+v, want the key once and then %+v", a, want[1])
 	}
 	if page := h.State().Status.Page; page != "outputs" {
 		t.Errorf("status page = %q, want outputs", page)

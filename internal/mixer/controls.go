@@ -167,6 +167,15 @@ func CheckValue(id string, value any) (any, error) {
 		}
 		return true, nil
 	}
+	if id == SnapshotStep {
+		if value != SnapshotNext && value != SnapshotPrev {
+			return nil, fmt.Errorf("%s: want %q or %q, got %v", id, SnapshotNext, SnapshotPrev, value)
+		}
+		return value, nil
+	}
+	if id == SnapshotCurrent {
+		return nil, fmt.Errorf("%s: %w", id, ErrReadOnly)
+	}
 	if id == PageControl {
 		if value != PageInputs && value != PageOutputs {
 			return nil, fmt.Errorf("%s: want %q or %q, got %v", id, PageInputs, PageOutputs, value)

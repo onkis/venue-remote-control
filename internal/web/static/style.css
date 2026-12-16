@@ -157,7 +157,50 @@ button { font: inherit; color: inherit; }
   color: var(--text-dim);
   white-space: nowrap;
 }
-#snapshot { color: var(--led); background: var(--led-bg); padding: 2px 8px; border-radius: 3px; }
+/* The last recalled snapshot's name, in the top bar. */
+#snapshot {
+  color: var(--led);
+  background: var(--led-bg);
+  padding: 2px 8px;
+  border-radius: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#snapshot[hidden] { display: none; }
+#snapshot.picture { background: #111; padding: 2px 6px; flex: none; display: flex; }
+#snapshot.picture img { height: 21px; display: block; }
+/* PREV and NEXT, in the drawer: two joined buttons like the page switch. */
+#snap-box[hidden] { display: none; }
+#snap { display: flex; margin-bottom: 14px; }
+#snap button {
+  flex: 1;
+  height: 40px;
+  background: var(--strip-bottom);
+  border: 1px solid var(--outline);
+  color: var(--text-dim);
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+#snap button:first-child { border-radius: 3px 0 0 3px; }
+#snap button:last-child { border-radius: 0 3px 3px 0; border-left: 0; }
+#snap button:active:not(:disabled) { background: var(--led-bg); color: var(--led); }
+#snap button:disabled { opacity: 0.5; cursor: default; }
+/* The tapped button while the console has not confirmed the recall:
+   the same yellow dot as a fader or mute change. */
+#snap button { position: relative; }
+#snap button.pending { opacity: 1; }
+#snap button.pending::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--warn);
+}
 #page { overflow: hidden; text-overflow: ellipsis; text-transform: uppercase; }
 /* The console-page switch: two joined buttons. */
 .pages { display: flex; }
