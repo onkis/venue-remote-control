@@ -1,0 +1,9 @@
+# Only what the build needs goes to Docker. In particular .env (the
+# console's password) and venue-manual.pdf never do.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!assets
+**/*_test.go

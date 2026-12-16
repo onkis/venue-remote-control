@@ -90,6 +90,7 @@ Build in order. Each spec is small and stands alone.
 | 38 | [Drag the small fader](38-mini-fader-drag.md) | Crawl | built; on by default since 16 Dec 2026 (Mike, after using it on the console); timed runs not yet recorded |
 | 39 | [Recall the next and previous snapshot](39-snapshot-step.md) | Crawl | built; timed on the console 16 Dec 2026 (188 ms p50 from the Inputs page); not yet used from the browser on the console |
 | 40 | [USER bank in the MIX view](40-user-bank.md) | Crawl | built; tested in the demo 16 Dec 2026; iPad and console not yet checked |
+| 41 | [Container image for TrueNAS SCALE](41-container.md) | Crawl | built; run in demo mode on the Mac 16 Dec 2026; not pushed, not yet on TrueNAS |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

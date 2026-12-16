@@ -1,0 +1,24 @@
+# VENUE mixer on TrueNAS SCALE (24.10 or newer).
+# Apps > Discover Apps > ⋮ > Install via YAML, paste this, and change
+# the three marked lines.
+#
+# The page has no login: anyone who can reach port 8080 can move faders
+# on the console. Keep it on a network you trust.
+services:
+  venue:
+    image: onkisdocker/venue-remote-control:latest
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # CHANGE: the console's address and ECx (VNC) port.
+      VENUE_VNC_ADDR: "192.168.1.50:5900"
+      # CHANGE: the ECx password set on the console under Options > Interaction.
+      VENUE_VNC_PASSWORD: "changeme"
+      TZ: "America/Chicago"
+    volumes:
+      # CHANGE: a dataset for the names it has read and its logs. Give it
+      # the "Apps" permissions preset (user apps, id 568).
+      - /mnt/POOL/apps/venue:/data
+    # To show the console without being able to change it:
+    # command: ["serve", "--read-only"]
