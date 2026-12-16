@@ -147,7 +147,8 @@ type Options struct {
 	HoldFaders bool
 	// MiniFaders drags the band's small fader instead of the selected
 	// channel's large one: no select is needed, but a pixel is worth
-	// about 0.75 dB rather than 0.23. Ignored with TypeFaders.
+	// about 0.75 dB rather than 0.23. Ignored with TypeFaders. The
+	// commands turn this and HoldFaders on by default.
 	MiniFaders bool
 }
 
