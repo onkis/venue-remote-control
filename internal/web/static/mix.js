@@ -2,6 +2,7 @@
 // Strips are DOM; each strip's meter is a small canvas.
 
 import { groupStrips, drawMeter, readColors } from "./meters.js";
+import { loadBank, saveBank, pick } from "./userbank.js";
 import { MARKS, OFF, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 
 const kindOrder = ["in", "fx", "aux", "pq", "matrix", "group", "vca"];
@@ -62,6 +63,7 @@ export class MixView {
     this.page = ""; // the console page; "" shows every strip
     this.jump = ""; // a strip kind the bay still has to scroll to
     this.aux = 0; // AUX SENDS: the aux whose sends the faders show; 0 is the plain mix
+    this.user = { on: false, ids: [] }; // the page's USER bank (spec 40)
     this.strips = new Map(); // strip id -> parts
     this.order = [];
     this.groups = [];
@@ -84,6 +86,7 @@ export class MixView {
     if (!(page in pageKinds)) page = "";
     if (page === this.page) return;
     this.page = page;
+    this.user = page ? loadBank(page) : { on: false, ids: [] };
     // The Outputs page opens at the VCAs, the strips used most there.
     this.jump = page === "outputs" ? "vca" : "";
     this.bay.scrollLeft = 0;
@@ -94,6 +97,7 @@ export class MixView {
   // applyJump scrolls the bay to the first strip of the kind setPage
   // asked for, once that strip exists and the view is on screen.
   applyJump() {
+    if (this.userOn()) this.jump = ""; // the USER bank is shown whole
     if (!this.jump || this.aux || this.root.hidden) return;
     const first = this.order.find((id) => id.startsWith(this.jump + "."));
     const parts = first && this.strips.get(first);
@@ -197,18 +201,22 @@ export class MixView {
     const have = this.store.ids().filter((id) => id.endsWith(".fader")).map((id) => stripOf(id)[0]);
     // AUX SENDS shows the input channels, whatever page the console is on.
     const shown = this.aux ? ["in"] : pageKinds[this.page];
-    const order = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
+    const full = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
+    // The USER bank shows its strips alone; the drawer still lists
+    // every bank of the page.
+    const user = this.userOn();
+    const order = user ? pick(full, this.user.ids) : full;
     // The pinned strip: in AUX SENDS the aux's master. The mix has
     // none: the main fader is not shown (Mike, 10 Dec 2026).
     const pinned = "aux." + this.aux;
     const master = this.aux > 0 && have.includes(pinned);
-    const key = this.aux + "|" + order.join() + "|" + master;
+    const key = this.aux + "|" + order.join() + "|" + master + "|" + user + "|" + full.join();
     if (key === this.key) return;
     this.key = key;
     this.order = order;
-    this.groups = groupStrips(order);
+    this.groups = groupStrips(full);
 
-    const starts = new Set(this.groups.map((g) => g.strips[0].id));
+    const starts = new Set(user ? [] : this.groups.map((g) => g.strips[0].id));
     const old = this.strips;
     this.strips = new Map();
     this.bay.textContent = "";
@@ -404,8 +412,52 @@ export class MixView {
     return this.groups.map(({ key, kind, label }) => ({ key, kind, label, pressed: false }));
   }
 
-  // selectBank scrolls the bay to a bank.
+  // userOn says whether the bay shows the USER bank: in the mix only,
+  // and only on a page that has one.
+  userOn() {
+    return this.user.on && !this.aux && this.page !== "";
+  }
+
+  // userBank describes the page's USER bank for the drawer and the
+  // picker, or is null where there is none (AUX SENDS, an unknown page).
+  userBank() {
+    if (this.aux || this.page === "") return null;
+    const groups = this.groups.map(({ key, kind, label, strips }) => ({
+      key,
+      kind,
+      label,
+      strips: strips.map((s) => {
+        const name = this.store.value(s.id + ".name");
+        return { id: s.id, label: s.label, name: typeof name === "string" ? name : "" };
+      }),
+    }));
+    return { page: this.page, on: this.user.on, ids: this.user.ids, groups };
+  }
+
+  // setUser shows the USER bank alone, or the whole page again.
+  setUser(on) {
+    this.setUserBank({ on: !!on, ids: this.user.ids });
+  }
+
+  // setUserIds changes the strips in the USER bank. An emptied bank is
+  // switched off: it would show an empty bay.
+  setUserIds(ids) {
+    this.setUserBank({ on: this.user.on && ids.length > 0, ids });
+  }
+
+  setUserBank(bank) {
+    if (this.page === "") return;
+    const was = this.userOn();
+    this.user = bank;
+    saveBank(this.page, bank);
+    if (this.userOn() !== was) this.bay.scrollLeft = 0;
+    this.rebuild();
+    this.onbanks?.();
+  }
+
+  // selectBank scrolls the bay to a bank. It leaves the USER bank first.
   selectBank(key) {
+    if (this.userOn()) this.setUser(false);
     const g = this.groups.find((x) => x.key === key);
     const first = g && this.strips.get(g.strips[0].id);
     if (first) this.bay.scrollTo({ left: first.el.offsetLeft - this.bay.offsetLeft, behavior: "smooth" });

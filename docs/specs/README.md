@@ -89,6 +89,7 @@ Build in order. Each spec is small and stands alone.
 | 37 | [Console screen peek](37-screen-peek.md) | Run | |
 | 38 | [Drag the small fader](38-mini-fader-drag.md) | Crawl | built; on by default since 16 Dec 2026 (Mike, after using it on the console); timed runs not yet recorded |
 | 39 | [Recall the next and previous snapshot](39-snapshot-step.md) | Crawl | built; timed on the console 16 Dec 2026 (188 ms p50 from the Inputs page); not yet used from the browser on the console |
+| 40 | [USER bank in the MIX view](40-user-bank.md) | Crawl | built; tested in the demo 16 Dec 2026; iPad and console not yet checked |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 
@@ -108,6 +109,7 @@ Numbers 03–19 are not used, so the archived specs keep their numbers.
 - **Specs 03–16 are archived** (2026-12-09).
 - **Spec 20 gates the speed numbers** (2026-12-09).
 - **Snapshot PREV and NEXT recall on one tap**, with no arming tap, and the console goes back to the operator's page afterwards (2026-12-16, spec 39).
+- **The MIX view has a USER bank**: one per console page, saved on each device, following channel numbers, in MIX only (2026-12-16, spec 40).
 
 ### Claude's calls
 

@@ -7,6 +7,7 @@ import { nextDelay, silentTooLong, idleLimit } from "./ws.js";
 import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
+import { loadBank, saveBank, pick, toggle } from "./userbank.js";
 
 function eq(got, want, what) {
   const g = JSON.stringify(got);
@@ -380,6 +381,30 @@ tests.push(
     eq(sendOf("in.6.send.3.level"), { strip: "in.6", aux: 3, part: "level" }, "level");
     eq(sendOf("in.25.send.16.pre"), { strip: "in.25", aux: 16, part: "pre" }, "pre");
     eq([sendOf("in.6.fader"), sendOf("aux.3.fader"), sendOf("in.6.send.3.gain"), sendOf("fx.1.send.3.on")], [null, null, null, null], "others");
+  }],
+  ["the USER bank keeps console order and leaves out strips the show lacks", () => {
+    const order = ["in.1", "in.5", "in.9", "in.12", "fx.1"];
+    eq(pick(order, ["in.12", "in.40", "in.5", "fx.1"]), ["in.5", "in.12", "fx.1"], "picked");
+    eq(pick(order, []), [], "empty bank");
+  }],
+  ["toggling a strip adds or removes it and leaves the old list alone", () => {
+    const ids = ["in.5"];
+    eq(toggle(ids, "in.9"), ["in.5", "in.9"], "added");
+    eq(toggle(ids, "in.5"), [], "removed");
+    eq(ids, ["in.5"], "the list given");
+  }],
+  ["the USER bank is saved per page and survives damaged data", () => {
+    const data = new Map();
+    const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+    saveBank("inputs", { on: true, ids: ["in.5", "in.9"] }, storage);
+    eq(loadBank("inputs", storage), { on: true, ids: ["in.5", "in.9"] }, "round trip");
+    eq(loadBank("outputs", storage), { on: false, ids: [] }, "the other page");
+    data.set("userbank.outputs", "{not json");
+    eq(loadBank("outputs", storage), { on: false, ids: [] }, "bad JSON");
+    data.set("userbank.outputs", JSON.stringify({ on: "yes", ids: ["vca.1", 7] }));
+    eq(loadBank("outputs", storage), { on: false, ids: ["vca.1"] }, "wrong types");
+    eq(loadBank("inputs", null), { on: false, ids: [] }, "no storage");
+    saveBank("inputs", { on: true, ids: [] }, { setItem() { throw new Error("full"); } });
   }],
 );
 
