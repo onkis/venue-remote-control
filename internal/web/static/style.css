@@ -172,7 +172,7 @@ button { font: inherit; color: inherit; }
 #snapshot.picture img { height: 21px; display: block; }
 /* PREV and NEXT, in the drawer: two joined buttons like the page switch. */
 #snap-box[hidden] { display: none; }
-#snap { display: flex; margin-bottom: 4px; }
+#snap { display: flex; margin-bottom: 14px; }
 #snap button {
   flex: 1;
   height: 40px;
