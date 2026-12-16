@@ -235,3 +235,54 @@ func TestSweepReadsSendsToo(t *testing.T) {
 		}
 	}
 }
+
+func TestHeldSendKnobTakesOneMovePerValue(t *testing.T) {
+	l, d := sender(t, "", "sends-ch25.png", "sends-ch25-held-inf.png", "sends-ch25-held-3.6.png")
+	d.AdvanceOnDown()
+	d.AdvanceOnHeldMove()
+	if err := l.Do(bg, Command{Name: "hold mode", Priority: Write, Run: func(*Turn) error {
+		l.holdFaders, l.times.gripIdle = true, time.Hour
+		return nil
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the sends", func() bool { return control(l, "in.25.send.16.on").From == FromConsole })
+	if err := l.Set(bg, "in.25.send.16.level", -3.6); err != nil {
+		t.Fatal(err)
+	}
+	// Further values move the held knob by one pixel per taper position.
+	if err := l.Set(bg, "in.25.send.16.level", -2.9); err != nil {
+		t.Fatal(err)
+	}
+	var got []screen.Action
+	for _, a := range d.Actions() {
+		if a.Kind == "down" || a.Kind == "up" || (a.Kind == "move" && a.At.X == 414) {
+			got = append(got, screen.Action{Kind: a.Kind, At: a.At})
+		}
+	}
+	// -3.6 dB is pos 40 (y 411); -2.9 dB is pos 41 (y 410). Button stays down.
+	want := []screen.Action{
+		{Kind: "down", At: image.Pt(414, 451)},
+		{Kind: "move", At: image.Pt(414, 411)},
+		{Kind: "move", At: image.Pt(414, 410)},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("pointer actions = %+v, want %+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("action %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
+	// Close lets go at the last pointer position.
+	l.Close()
+	got = nil
+	for _, a := range d.Actions() {
+		if a.Kind == "up" {
+			got = append(got, a)
+		}
+	}
+	if len(got) != 1 || got[0].At != image.Pt(414, 410) {
+		t.Errorf("after Close releases = %+v, want one at (414,410)", got)
+	}
+}

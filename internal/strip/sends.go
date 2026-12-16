@@ -60,6 +60,33 @@ func (s Sends) ValueRect(n int) image.Rectangle {
 	return image.Rect(k.X+s.ValueBox[0], k.Y+s.ValueBox[1], k.X+s.ValueBox[2], k.Y+s.ValueBox[3])
 }
 
+// Bounds is the screen rectangle Read inspects, or empty if Count is 0.
+func (s Sends) Bounds() image.Rectangle {
+	if s.Count <= 0 {
+		return image.Rectangle{}
+	}
+	var r image.Rectangle
+	include := func(x, y int) {
+		pt := image.Rect(x, y, x+1, y+1)
+		if r.Empty() {
+			r = pt
+		} else {
+			r = r.Union(pt)
+		}
+	}
+	for n := 1; n <= s.Count; n++ {
+		k := s.Knob(n)
+		include(k.X+s.On[0]-5, k.Y+s.On[1])
+		include(k.X+s.On[0]+5, k.Y+s.On[1])
+		include(k.X+s.Pre[0], k.Y+s.Pre[1])
+		include(k.X+s.PreStereo[0], k.Y+s.PreStereo[1])
+		for _, l := range s.LEDs {
+			include(k.X+l[0], k.Y+l[1])
+		}
+	}
+	return r.Inset(-4)
+}
+
 // button reports whether the ON button of the knob at k is drawn, and
 // lit. Above its lettering the face is slate when off and near white
 // when on; the panel behind a missing button is a paler blue.

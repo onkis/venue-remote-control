@@ -49,9 +49,10 @@ type savedSend struct {
 // sendReader is the state of reading the Aux Sends block. Owner
 // goroutine only.
 type sendReader struct {
-	sel    string       // the strip the last reading belongs to
-	last   []strip.Send // that reading, published once seen twice
-	readAt map[string]time.Time
+	sel       string       // the strip the last reading belongs to
+	last      []strip.Send // that reading, published once seen twice
+	published bool         // last has already been published for sel
+	readAt    map[string]time.Time
 	// exact holds levels read from a held knob's name field, by control
 	// id. One is kept while the ring's lights agree with it.
 	exact map[string]float64
@@ -81,15 +82,19 @@ func (l *Live) readSends(t *Turn, page string, img *image.RGBA) {
 	r := &l.send
 	id := l.name.sel
 	if page != PageInputs || !l.name.done || !l.readsSends(id) {
-		r.sel, r.last = "", nil
+		r.sel, r.last, r.published = "", nil, false
 		return
 	}
 	got := l.layout.Panel.Sends.Read(img)
 	if id != r.sel || !slices.Equal(got, r.last) {
-		r.sel, r.last = id, got
+		r.sel, r.last, r.published = id, got, false
 		t.Revisit()
 		return
 	}
+	if r.published {
+		return
+	}
+	r.published = true
 	l.publishSends(t, id, got)
 }
 
@@ -330,16 +335,21 @@ func (l *Live) setSendSwitch(t *Turn, id string, loc where, ch, aux int, part st
 		clicked = true
 		l.parkSends(t)
 		l.tr.step("click")
+		sendsRect := layout.Bounds()
 		for deadline := time.Now().Add(l.times.cell); time.Now().Before(deadline); {
-			img, err := t.Refresh()
+			img, err := t.RefreshRect(sendsRect)
 			if err != nil {
 				return "", err
 			}
 			if got := layout.Read(img); src <= len(got) && got[src-1].Present && is(got[src-1]) == want {
-				break
+				l.send.sel, l.send.last, l.send.published = stripID, got, true
+				l.tr.step("verify")
+				l.keepSend(t, id, want, false, FromClient)
+				l.flushSends()
+				return fmt.Sprint(want), nil
 			}
 		}
-		l.name.done = false // make the frame reader look at the panel afresh
+		t.fresh = false
 		l.tr.step("verify")
 	}
 	return fmt.Sprint(!want), fmt.Errorf("%s did not change after %d clicks", part, l.times.attempts)
@@ -382,6 +392,20 @@ func (l *Live) setSendLevel(t *Turn, id string, loc where, ch, aux int, want flo
 		return "", fmt.Errorf("setting a send level is not built for this console version: %w", ErrNoWrites)
 	}
 	layout := l.layout.Panel.Sends
+	target := layout.Position(want)
+	if want <= FaderOff {
+		target = 0
+	}
+	if g := l.grip; g != nil && g.send {
+		if t.Session() != g.sess {
+			l.grip = nil
+		} else if target > 0 {
+			return l.gripSendMove(t, g, target)
+		} else {
+			// Off overshoots past position 0; let go and use the verified path.
+			l.letGo(t)
+		}
+	}
 	sends, _, err := l.sendPanel(t, loc, StripID("in", ch))
 	if err != nil {
 		return "", err
@@ -390,10 +414,6 @@ func (l *Live) setSendLevel(t *Turn, id string, loc where, ch, aux int, want flo
 	src, ok := source(sends, aux)
 	if !ok {
 		return "", fmt.Errorf("the panel shows no send to aux %d", aux)
-	}
-	target := layout.Position(want)
-	if want <= FaderOff {
-		target = 0
 	}
 	// A level this program set, still where it put it: nothing to do.
 	if v, ok := l.send.exact[id]; ok && layout.Position(v) == target && (v > FaderOff) == (target > 0) {
@@ -413,7 +433,6 @@ func (l *Live) setSendLevel(t *Turn, id string, loc where, ch, aux int, want flo
 			released = true
 			sess.PointerUp(at)
 			l.parkSends(t)
-			l.name.done = false // the field shows a level for a while: read the panel afresh
 		}
 	}
 	defer release()
@@ -473,9 +492,41 @@ func (l *Live) setSendLevel(t *Turn, id string, loc where, ch, aux int, want flo
 		v, reached = next, formatDB(next)
 	}
 	l.tr.step("move")
+	if l.holdFaders && target > 0 {
+		released = true // keep the button down for further drag values
+		l.grip = &grip{id: id, loc: loc, sess: sess, at: at, last: time.Now(), send: true, sendPos: pos(v)}
+		l.armRelease()
+		l.send.exact[id] = v
+		l.keepSend(t, id, v, false, FromClient)
+		return reached, nil
+	}
 	release()
 	l.send.exact[id] = v
 	l.keepSend(t, id, v, false, FromClient)
 	l.flushSends()
 	return reached, nil
+}
+
+// gripSendMove moves a held send knob to position target with one pointer move.
+func (l *Live) gripSendMove(t *Turn, g *grip, target int) (string, error) {
+	layout := l.layout.Panel.Sends
+	if delta := target - g.sendPos; delta != 0 {
+		dest := image.Pt(g.at.X, g.at.Y-delta)
+		if err := t.Session().PointerMove(dest); err != nil {
+			l.grip = nil
+			if l.gripTimer != nil {
+				l.gripTimer.Stop()
+			}
+			return "", err
+		}
+		g.at = dest
+		g.sendPos = target
+	}
+	g.last = time.Now()
+	v := sendLevel(layout.DB(target))
+	l.send.exact[g.id] = v
+	l.keepSend(t, g.id, v, false, FromClient)
+	l.armRelease()
+	l.tr.step("move")
+	return formatDB(v), nil
 }

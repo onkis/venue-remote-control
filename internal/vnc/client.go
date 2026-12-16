@@ -51,8 +51,8 @@ const (
 	// found the UI can ignore faster clicks.
 	HoldSlow = 150 * time.Millisecond
 	// HoldFast is for the channel band and the selected-channel panel,
-	// where spike 20 registered 50 of 50 clicks.
-	HoldFast = 20 * time.Millisecond
+	// where spike 20 registered 50 of 50 clicks down to 0 ms.
+	HoldFast = 5 * time.Millisecond
 )
 
 const (
@@ -265,7 +265,7 @@ func (c *Client) Drag(from, to image.Point, steps int, hold time.Duration) (err 
 			return err
 		}
 	}
-	return send(to, 0)
+	return c.Pointer(to, 0)
 }
 
 // forceRelease sends a button-up at p even on a connection already
@@ -287,14 +287,16 @@ func (c *Client) ClickWith(p image.Point, hold time.Duration) error {
 		at   image.Point
 		mask byte
 	}{{p.Add(image.Pt(-5, 0)), 0}, {p, 0}, {p, 1}, {p, 0}}
-	for _, s := range steps {
+	for i, s := range steps {
 		if err := c.Pointer(s.at, s.mask); err != nil {
 			if s.mask == 0 && c.buttons != 0 {
 				c.forceRelease(p)
 			}
 			return err
 		}
-		time.Sleep(hold)
+		if i < len(steps)-1 {
+			time.Sleep(hold)
+		}
 	}
 	return nil
 }
