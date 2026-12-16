@@ -67,7 +67,7 @@ Mike chose lower latency over exactness. A fader write now drags the selected st
 - `serve --timing` logs every browser set: wait in the browser, queue and run time on the server, and the stages of the write.
 - **Browser send interval:** 40 ms, down from 100 ms. In Mike's second timed run the wait in the browser was a third of the 232 ms from finger to console.
 
-### Holding the button down (`serve --hold-faders`; built 2026-12-09, **not yet run on the console**)
+### Holding the button down (`serve --hold-faders`; built 2026-12-09; on by default since 2026-12-16)
 
 The first value for a fader is written as above, but the mouse button stays down. Each further value for that fader is then a single pointer move: no read, no verify. In the timed run a write was read 37 ms + drag 44 ms + verify 45 ms; a held move should be a few ms.
 
@@ -78,8 +78,8 @@ The first value for a fader is written as above, but the mouse button stays down
   - if the first press-and-move does not show the fader at the target.
 - If the connection is replaced while held, the grip is forgotten; nothing is sent to the new connection.
 - A held fader's values are not read back until it is let go. Then the band is read as usual.
-- The band marks a fader held by the mouse as touched. A touched mark within a second of this program's own release is not taken for the operator.
-- **Off by default** until these are checked on the console: that a cap held by the mouse is still found on screen (if not, the band's small fader is used), that moves with the button down follow as single drags do, how long the touched mark lasts after release, and what the console does if the connection drops with the button down. If the server is killed outright (not Ctrl-C) the button is not released by us.
+- The band marks a fader held by the mouse as touched. A touched mark within 200 ms of this program's own release is not taken for the operator (was 1 s until 16 Dec 2026; see spec 38).
+- **On by default since 2026-12-16** (Mike's decision: he has run it on the console and it works; `--hold-faders=false` turns it off). It was off by default until these were checked on the console; which of them Mike checked is not recorded here: that a cap held by the mouse is still found on screen (if not, the band's small fader is used), that moves with the button down follow as single drags do, how long the touched mark lasts after release, and what the console does if the connection drops with the button down. If the server is killed outright (not Ctrl-C) the button is not released by us.
 - While held, the operator cannot move that fader on the console's screen, and a physical move of it fights the mouse.
 
 ### Not built

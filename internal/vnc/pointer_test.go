@@ -121,8 +121,8 @@ func TestClickWithUsesTheGivenHold(t *testing.T) {
 	if err := c.ClickWith(image.Pt(5, 5), HoldFast); err != nil {
 		t.Fatal(err)
 	}
-	if d := time.Since(start); d < 4*HoldFast || d > 4*HoldFast+200*time.Millisecond {
-		t.Errorf("fast click took %v, want about %v", d, 4*HoldFast)
+	if d := time.Since(start); d < 3*HoldFast || d > 3*HoldFast+200*time.Millisecond {
+		t.Errorf("fast click took %v, want about %v", d, 3*HoldFast)
 	}
 	if c.ClickHold != HoldSlow {
 		t.Errorf("default ClickHold = %v, want HoldSlow", c.ClickHold)

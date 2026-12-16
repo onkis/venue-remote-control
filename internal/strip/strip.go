@@ -110,6 +110,15 @@ func (f PanelFader) CapRow(img *image.RGBA) (int, bool) {
 	return 0, false
 }
 
+// Bounds is the small screen rectangle CapRow inspects, or empty if the
+// layout has no large fader.
+func (f PanelFader) Bounds() image.Rectangle {
+	if f.X == 0 {
+		return image.Rectangle{}
+	}
+	return image.Rect(f.X-1, f.Top-2, f.X+2, f.Bottom+2)
+}
+
 // DB converts a cap row of the large fader to a level.
 func (f PanelFader) DB(row int) float64 { return Band{Taper: f.Taper, InfRow: f.InfRow}.DB(row) }
 
@@ -119,6 +128,21 @@ func (f PanelFader) Row(db float64) int { return Band{Taper: f.Taper, InfRow: f.
 // NameRect is NameBox as a rectangle; empty if the layout has none.
 func (p Panel) NameRect() image.Rectangle {
 	return image.Rect(p.NameBox[0], p.NameBox[1], p.NameBox[2], p.NameBox[3])
+}
+
+// FaderBounds is the small rectangle covering the large fader column
+// and the fader value box's border, or empty if the layout has no large
+// fader.
+func (p Panel) FaderBounds() image.Rectangle {
+	r := p.Fader.Bounds()
+	if r.Empty() {
+		return r
+	}
+	if p.FaderBox != [2]int{} {
+		e := p.FaderBoxEdge
+		r = r.Union(image.Rect(e[0]-1, e[1]-1, e[0]+6, e[1]+2))
+	}
+	return r
 }
 
 // FaderBoxState reads the fader value box.
@@ -364,6 +388,23 @@ func (b Band) capRow(img *image.RGBA, x int) (row int, touched, ok bool) {
 		return y, int(c.B)-int(c.R) > 6, true
 	}
 	return 0, false, false
+}
+
+// CapRow finds the top row of strip n's small fader cap, and whether it
+// is drawn in its held colour.
+func (b Band) CapRow(img *image.RGBA, n int) (row int, touched, ok bool) {
+	x, found := b.X(n)
+	if !found {
+		return 0, false, false
+	}
+	return b.capRow(img, x+centre)
+}
+
+// FaderPoint is where to press on strip n's small fader when its cap's
+// top row is capRow: the middle of the cap.
+func (b Band) FaderPoint(n, capRow int) image.Point {
+	x, _ := b.X(n)
+	return image.Pt(x+centre, capRow+grooveAt)
 }
 
 // DB converts a cap row to a level, interpolating between taper points.

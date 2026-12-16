@@ -88,7 +88,7 @@ func TestClickPressesAndReleasesAtPoint(t *testing.T) {
 	if err := c.Click(image.Pt(20, 10)); err != nil {
 		t.Fatal(err)
 	}
-	waitFor(t, func() bool { return len(s.Pointer()) >= 2 })
+	waitFor(t, func() bool { return len(s.Pointer()) >= 4 })
 	ev := s.Pointer()
 	press, release := ev[len(ev)-2], ev[len(ev)-1]
 	if press != (pointerEvent{Mask: 1, At: image.Pt(20, 10)}) {

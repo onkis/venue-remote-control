@@ -42,9 +42,12 @@ func (c ScreenConsole) Selected(img *image.RGBA) int {
 
 // Select clicks strip n's meter and waits for its highlight.
 func (c ScreenConsole) Select(t *Turn, n int) error {
-	img, err := t.Refresh()
-	if err != nil {
-		return err
+	img := t.Frame()
+	if img == nil {
+		var err error
+		if img, err = t.Refresh(); err != nil {
+			return err
+		}
 	}
 	page := c.Layout.Page(img)
 	band, ok := c.Layout.Bands[page]

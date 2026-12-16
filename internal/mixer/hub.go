@@ -145,6 +145,11 @@ type Options struct {
 	// button is released when another control is written, the page is
 	// changed, no value has come for a short while, or on Close.
 	HoldFaders bool
+	// MiniFaders drags the band's small fader instead of the selected
+	// channel's large one: no select is needed, but a pixel is worth
+	// about 0.75 dB rather than 0.23. Ignored with TypeFaders. The
+	// commands turn this and HoldFaders on by default.
+	MiniFaders bool
 }
 
 type place struct {
@@ -183,6 +188,7 @@ type Hub struct {
 	restore  *place    // where the operator was before the Hub moved
 	lastSet  place     // where the Hub last put the console
 	active   time.Time // when a Write or Read command last finished
+	lastPoll time.Time // when tick last polled the console
 	frame    *image.RGBA
 	unseen   bool // a command refreshed the mirror; OnFrame has not seen it
 }
@@ -303,11 +309,30 @@ func (h *Hub) next(limit Priority) *item {
 
 func (h *Hub) run() {
 	defer close(h.exited)
+	pollGap := h.opt.PollWait * 7 / 10
 	for h.ctx.Err() == nil {
 		// People first.
 		if it := h.next(Background); it != nil {
 			h.exec(it)
 			continue
+		}
+		// Pace background polls so the owner goroutine spends most of
+		// its idle time listening on h.wake instead of blocked in a
+		// VNC read: writes start immediately instead of waiting out
+		// PollWait, while meter polling keeps the same overall cadence.
+		if h.sess != nil && h.frame != nil && pollGap > 0 {
+			if wait := pollGap - time.Since(h.lastPoll); wait > 0 {
+				t := time.NewTimer(wait)
+				select {
+				case <-h.ctx.Done():
+					t.Stop()
+					return
+				case <-h.wake:
+					t.Stop()
+					continue
+				case <-t.C:
+				}
+			}
 		}
 		if !h.tick(true) {
 			// Not connected: wait for a command or the next attempt.
@@ -389,7 +414,12 @@ func (h *Hub) tick(mayRestore bool) bool {
 	if err := h.connect(h.ctx); err != nil {
 		return false
 	}
-	changed, err := h.sess.Poll(h.bounds(), h.opt.PollWait)
+	wait := h.opt.PollWait
+	if h.frame != nil {
+		wait = max(h.opt.PollWait-h.opt.PollWait*7/10, time.Millisecond)
+	}
+	changed, err := h.sess.Poll(h.bounds(), wait)
+	h.lastPoll = time.Now()
 	if err != nil {
 		// The next connect call will find out whether it is gone.
 		h.setStatus(func(s *Status) { s.Error = err.Error() })
@@ -491,9 +521,10 @@ func (h *Hub) putBack() {
 // Turn is a command's access to the console while it runs. It must not
 // be kept after Run returns or used from another goroutine.
 type Turn struct {
-	h   *Hub
-	ctx context.Context
-	pri Priority
+	h     *Hub
+	ctx   context.Context
+	pri   Priority
+	fresh bool // h.frame was refreshed in full during this turn with no action since
 }
 
 // Context ends when the caller gives up or the Hub closes.
@@ -506,11 +537,15 @@ func (t *Turn) Session() Session { return t.h.sess }
 // the Hub's action log.
 func (t *Turn) Screen() *screen.Screen { return t.h.sc }
 
+// Frame returns the last refreshed whole screen without polling again.
+func (t *Turn) Frame() *image.RGBA { return t.h.frame }
+
 // Refresh brings the mirror up to date and returns the whole screen.
 func (t *Turn) Refresh() (*image.RGBA, error) {
 	if _, err := t.h.look(); err != nil {
 		return nil, err
 	}
+	t.fresh = true
 	return t.h.frame, nil
 }
 
@@ -527,13 +562,28 @@ func (t *Turn) Revisit() { t.h.unseen = true }
 // returns the whole screen as last known. Outside r the image may be
 // out of date. An empty r means the whole screen.
 func (t *Turn) RefreshRect(r image.Rectangle) (*image.RGBA, error) {
-	if r.Empty() {
+	full := r.Empty()
+	if full {
 		r = t.h.bounds()
 	}
 	if err := t.h.refresh(r); err != nil {
 		return nil, err
 	}
+	t.fresh = full
 	return t.h.frame, nil
+}
+
+// look returns the current page and selection, reusing the frame if it
+// was already refreshed in full during this turn.
+func (t *Turn) look() (place, error) {
+	if t.fresh && t.h.frame != nil {
+		return place{t.h.console.Page(t.h.frame), t.h.console.Selected(t.h.frame)}, nil
+	}
+	cur, err := t.h.look()
+	if err == nil {
+		t.fresh = true
+	}
+	return cur, err
 }
 
 // Select selects strip n on the current page. The Hub remembers what
@@ -541,7 +591,7 @@ func (t *Turn) RefreshRect(r image.Rectangle) (*image.RGBA, error) {
 // unless the operator selects something else in the meantime.
 func (t *Turn) Select(n int) error {
 	h := t.h
-	cur, err := h.look()
+	cur, err := t.look()
 	if err != nil {
 		return err
 	}
@@ -558,8 +608,10 @@ func (t *Turn) Select(n int) error {
 	}
 	h.leaving(cur)
 	if err := h.console.Select(t, n); err != nil {
+		t.fresh = false
 		return err
 	}
+	t.fresh = false
 	h.lastSet = place{cur.page, n}
 	return nil
 }
@@ -567,7 +619,7 @@ func (t *Turn) Select(n int) error {
 // ShowPage switches the console to page, with the same care as Select.
 func (t *Turn) ShowPage(page string) error {
 	h := t.h
-	cur, err := h.look()
+	cur, err := t.look()
 	if err != nil {
 		return err
 	}
@@ -575,12 +627,14 @@ func (t *Turn) ShowPage(page string) error {
 		return nil
 	}
 	h.leaving(cur)
+	t.fresh = false
 	if err := h.console.ShowPage(t, page); err != nil {
 		return err
 	}
 	if cur, err = h.look(); err != nil {
 		return err
 	}
+	t.fresh = true
 	h.lastSet = cur
 	h.setStatus(func(s *Status) { s.Page = cur.page })
 	return nil
@@ -591,6 +645,7 @@ func (t *Turn) ShowPage(page string) error {
 // sweep. Call it between the steps of a long command. After Yield the
 // selection and page may have changed.
 func (t *Turn) Yield() error {
+	t.fresh = false
 	h := t.h
 	for {
 		it := h.next(t.pri)

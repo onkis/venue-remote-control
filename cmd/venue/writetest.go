@@ -16,7 +16,7 @@ import (
 // one spare channel of the real console, timed, then put back.
 func writeTestCmd() *cobra.Command {
 	var channel, count, aux int
-	var stripID string
+	var stripID, also string
 	cmd := &cobra.Command{
 		Use:   "write-test",
 		Short: "Time mute and fader sets on one spare channel of the console, then put it back",
@@ -100,12 +100,53 @@ func writeTestCmd() *cobra.Command {
 			start := mute0.Value == true
 			run("mute", muteID, func(i int) any { return (i%2 == 0) != start }) // every set is a real change
 			run("fader", faderID, func(i int) any { return -20.0 - float64(i%11) })
+			if also == "" {
+				return nil
+			}
+			// Hop between two faders: the case where dragging the large
+			// fader pays for a select on every set.
+			alsoID := also + ".fader"
+			also0, ok := live.State().Controls[alsoID]
+			if !ok {
+				return fmt.Errorf("%s was not read from the console; it must be on the same page as %s", also, stripID)
+			}
+			defer func() {
+				rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer rcancel()
+				fmt.Fprintf(out, "put back: %s fader %v (%v)\n", also, also0.Value, errText(live.Set(rctx, alsoID, also0.Value)))
+			}()
+			fmt.Fprintf(out, "%s starts with fader %v\n", also, also0.Value)
+			var took []time.Duration
+			failed := 0
+			for i := 0; i < count; i++ {
+				id := faderID
+				if i%2 == 1 {
+					id = alsoID
+				}
+				v := -20.0 - float64(i%11)
+				start := time.Now()
+				if err := live.Set(ctx, id, v); err != nil {
+					failed++
+					fmt.Fprintf(out, "  hop set %d (%s to %v) failed: %v\n", i+1, id, v, err)
+					continue
+				}
+				took = append(took, time.Since(start))
+			}
+			if len(took) == 0 {
+				fmt.Fprintf(out, "fader hop: 0/%d reached the requested state\n", count)
+				return nil
+			}
+			sort.Slice(took, func(a, b int) bool { return took[a] < took[b] })
+			fmt.Fprintf(out, "fader hop (%s and %s in turn): %d/%d reached the requested state; p50 %d ms, p90 %d ms, max %d ms\n", stripID, also, count-failed, count,
+				took[len(took)/2].Milliseconds(), took[len(took)*9/10].Milliseconds(), took[len(took)-1].Milliseconds())
 			return nil
 		},
 	}
 	cmd.Flags().IntVar(&channel, "channel", 0, "input channel to test on (a spare one)")
 	cmd.Flags().StringVar(&stripID, "strip", "", "a strip other than an input channel, such as aux.12 or vca.8")
-	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on the fader between sets")
+	cmd.Flags().Bool("hold-faders", true, "keep the mouse button down on the fader between sets; --hold-faders=false to compare")
+	cmd.Flags().Bool("mini-faders", true, "drag the strip's small fader in the band; --mini-faders=false selects it and drags its large one")
+	cmd.Flags().StringVar(&also, "also", "", "a second spare strip on the same page, such as in.26: after the usual runs, set the two faders in turn")
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
 	cmd.Flags().IntVar(&aux, "aux", 0, "with --channel: test the channel's send to this aux instead of its mute and fader")

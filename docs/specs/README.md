@@ -87,6 +87,7 @@ Build in order. Each spec is small and stands alone.
 | 35 | [Channel EDIT view](35-edit-view.md) | Run | |
 | 36 | [Outputs](36-outputs.md) | Run | |
 | 37 | [Console screen peek](37-screen-peek.md) | Run | |
+| 38 | [Drag the small fader](38-mini-fader-drag.md) | Crawl | built; on by default since 16 Dec 2026 (Mike, after using it on the console); timed runs not yet recorded |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

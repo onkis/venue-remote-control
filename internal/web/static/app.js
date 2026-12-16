@@ -19,10 +19,10 @@ const status = {
 
 let control = null; // the /ws socket, set below
 const levels = new Levels();
-// A held fader sends its newest value every 40 ms. Measured against the
-// console (serve --timing), the old 100 ms was a third of the delay from
-// finger to console; the server keeps only the newest value per control.
-const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: 40 });
+// A held fader sends its newest value every 20 ms. With --hold-faders
+// each held move takes under a millisecond on the server, and even
+// without it the Hub keeps only the newest queued value per control.
+const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: 20 });
 
 // ---- Views ----
 

@@ -39,7 +39,12 @@ type writeTimes struct {
 	attempts int
 }
 
-var defaultWriteTimes = writeTimes{gripIdle: 400 * time.Millisecond, drag: 600 * time.Millisecond, dragHold: 10 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+var defaultWriteTimes = writeTimes{gripIdle: 400 * time.Millisecond, drag: 600 * time.Millisecond, dragHold: 5 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
+
+// ownMark is how long after this program releases a fader a touched
+// mark on it is taken for its own. The console was seen still drawing
+// the mark 18–34 ms after a release (16 Dec 2026); Mike chose 200 ms.
+const ownMark = 200 * time.Millisecond
 
 // where finds a strip in a band.
 type where struct {
@@ -104,11 +109,15 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		l.lastWrite = time.Now()
 		l.tr = tr
 		defer func() { l.tr = nil; tr.finish() }()
-		if g := l.grip; g != nil && !(g.id == id && l.holdFaders && !l.typeFaders) {
+		if g := l.grip; g != nil && !(g.id == id && l.holdFaders && (g.send || !l.typeFaders)) {
 			l.letGo(t) // the pointer is needed elsewhere
 		}
+		l.heldShot = nil
 		reached, err := run(t)
 		var shot image.Image
+		if l.heldShot != nil {
+			shot, l.heldShot = l.heldShot, nil // the frame the touched mark was read from
+		}
 		if err != nil && !errors.Is(err, ErrHeld) && !errors.Is(err, ErrOperatorMoved) {
 			if img, rerr := t.Refresh(); rerr == nil {
 				shot = img // what the console showed when the write failed
@@ -129,11 +138,18 @@ func (l *Live) read(t *Turn, loc where) (strip.Strip, *image.RGBA, error) {
 		return strip.Strip{}, nil, err
 	}
 	band := l.layout.Bands[loc.page]
+	first := true
 	for deadline := time.Now().Add(l.times.settle); ; {
-		img, err := t.Refresh()
-		if err != nil {
-			return strip.Strip{}, nil, err
+		var img *image.RGBA
+		if first && t.fresh && t.Frame() != nil {
+			img = t.Frame()
+		} else {
+			var err error
+			if img, err = t.Refresh(); err != nil {
+				return strip.Strip{}, nil, err
+			}
 		}
+		first = false
 		if l.layout.Page(img) == loc.page {
 			parsed := band.Parse(img)
 			if l.bandMatches(loc.page, parsed, img) {
@@ -153,13 +169,13 @@ func (l *Live) read(t *Turn, loc where) (strip.Strip, *image.RGBA, error) {
 	}
 }
 
-// watch polls the band until ok says the strip is as wanted, or wait
-// passes. It returns the last reading.
-func (l *Live) watch(t *Turn, loc where, wait time.Duration, ok func(strip.Strip, *image.RGBA) bool) (strip.Strip, bool, error) {
+// watch polls region (empty means whole screen) until ok says the strip
+// is as wanted, or wait passes. It returns the last reading.
+func (l *Live) watch(t *Turn, loc where, region image.Rectangle, wait time.Duration, ok func(strip.Strip, *image.RGBA) bool) (strip.Strip, bool, error) {
 	band := l.layout.Bands[loc.page]
 	var s strip.Strip
 	for deadline := time.Now().Add(wait); ; {
-		img, err := t.RefreshRect(image.Rectangle{}) // the box and the band are far apart: whole screen
+		img, err := t.RefreshRect(region)
 		if err != nil {
 			return s, false, err
 		}
@@ -223,7 +239,7 @@ func (l *Live) setCell(t *Turn, id string, loc where, param string, want bool) (
 		clicked = true
 		l.park(t, loc)
 		l.tr.step("click")
-		s, ok, err := l.watch(t, loc, l.times.cell, func(s strip.Strip, _ *image.RGBA) bool { return is(s) == want })
+		s, ok, err := l.watch(t, loc, band.Bounds(), l.times.cell, func(s strip.Strip, _ *image.RGBA) bool { return is(s) == want })
 		if err != nil {
 			return "", err
 		}
@@ -262,20 +278,55 @@ func sameSpot(band strip.Band, value, shown float64) bool {
 	return d >= -1 && d <= 1
 }
 
-// dragFader moves the selected channel's large fader to the pixel
-// nearest a value: press on the cap, move, release. The fader follows
-// the pointer pixel for pixel (spike 20), so the result is good to one
-// pixel of its travel: about a quarter dB above -20, coarser below.
+// track is a fader on the screen that can be dragged: the selected
+// channel's large fader in the panel, or a strip's small one in the band.
+type track struct {
+	needsSelect bool                              // the strip must be selected first
+	capRow      func(img *image.RGBA) (int, bool) // the cap's top row
+	point       func(row int) image.Point         // where the pointer holds a cap at row
+	row         func(db float64) int
+	db          func(row int) float64
+	infRow      int             // the cap's top row at minus infinity
+	bounds      image.Rectangle // what to watch after a drag
+	what        string          // for the log
+}
+
+// panelTrack is the selected channel's large fader.
+func (l *Live) panelTrack() track {
+	f := l.layout.Panel.Fader
+	return track{needsSelect: true, capRow: f.CapRow, point: func(row int) image.Point { return image.Pt(f.X, row+f.Grab) },
+		row: f.Row, db: f.DB, infRow: f.InfRow, bounds: f.Bounds(), what: "large fader"}
+}
+
+// bandTrack is the strip's own small fader in the band. Dragging it
+// needs no select, but a pixel is worth about three of the large one's.
+func (l *Live) bandTrack(loc where) track {
+	band := l.layout.Bands[loc.page]
+	return track{
+		capRow: func(img *image.RGBA) (int, bool) { r, _, ok := band.CapRow(img, loc.n); return r, ok },
+		point:  func(row int) image.Point { return band.FaderPoint(loc.n, row) },
+		row:    band.Row, db: band.DB, infRow: band.InfRow, bounds: band.Bounds(), what: "small fader"}
+}
+
+// dragFader moves a fader to the pixel nearest a value: press on the
+// cap, move, release. It drags the selected channel's large fader, or
+// with miniFaders the strip's small one in the band. Both follow the
+// pointer pixel for pixel (spike 20), so the result is good to one
+// pixel of travel: on the large fader about a quarter dB above -20,
+// on the small one about 0.75 dB; coarser below.
 func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Control, known bool) (string, error) {
 	if _, err := faderText(want); err != nil {
 		return "", err
 	}
 	band := l.layout.Bands[loc.page]
-	f := l.layout.Panel.Fader
+	f := l.panelTrack()
+	if l.miniFaders {
+		f = l.bandTrack(loc)
+	}
 	off := want <= FaderOff
-	target := f.InfRow
+	target := f.infRow
 	if !off {
-		target = f.Row(want)
+		target = f.row(want)
 	}
 	reached := ""
 	if g := l.grip; g != nil {
@@ -301,8 +352,9 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		}
 		shown := faderValue(s.FaderDB)
 		reached = formatDB(shown)
-		if s.Touched && time.Since(l.released[id]) > time.Second {
+		if s.Touched && time.Since(l.released[id]) > ownMark {
 			// Touched just after this program let go is its own mark.
+			l.noteHeld(t, id, loc, attempt, img)
 			return reached, ErrHeld
 		}
 		if attempt == 0 && known && l.operatorMoved(id, band, before, shown) {
@@ -310,28 +362,32 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			t.SetApprox(id, shown, FromConsole)
 			return reached, ErrOperatorMoved
 		}
-		// The screen just read usually shows the strip already selected
-		// (every write after the first of a finger's drag): then there
-		// is nothing to select and no reason to wait for another frame.
-		if !band.IsSelected(img, loc.n) {
-			if err := t.Select(loc.n); err != nil {
-				return reached, err
+		if f.needsSelect {
+			// The screen just read usually shows the strip already selected
+			// (every write after the first of a finger's drag): then there
+			// is nothing to select and no reason to wait for another frame.
+			if !band.IsSelected(img, loc.n) {
+				if err := t.Select(loc.n); err != nil {
+					return reached, err
+				}
+				l.tr.step("select")
+				if img, err = t.RefreshRect(l.layout.Panel.FaderBounds()); err != nil {
+					return reached, err
+				}
 			}
-			l.tr.step("select")
-			if img, err = t.Refresh(); err != nil {
-				return reached, err
+			if l.layout.Panel.BoxState(img) == strip.BoxOpen {
+				// Someone left the value box open; close it, entering nothing.
+				if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
+					return reached, err
+				}
+				t.fresh = false
+				continue
 			}
-		}
-		if l.layout.Panel.BoxState(img) == strip.BoxOpen {
-			// Someone left the value box open; close it, entering nothing.
-			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
-				return reached, err
-			}
-			continue
 		}
 		l.tr.step("look")
-		cur, ok := f.CapRow(img)
-		if !ok || !band.IsSelected(img, loc.n) {
+		cur, ok := f.capRow(img)
+		if !ok || (f.needsSelect && !band.IsSelected(img, loc.n)) {
+			t.fresh = false
 			continue // the panel is still drawing, or the selection moved
 		}
 		done := func(row int) (string, error) {
@@ -340,7 +396,7 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			if off {
 				return "-INF", nil
 			}
-			return formatDB(f.DB(row)), nil
+			return formatDB(f.db(row)), nil
 		}
 		// After a drag, one pixel either way is as good as the console
 		// gives: some rows the cap never settles on, and a one-pixel
@@ -350,27 +406,32 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 		if cur == target {
 			return done(cur)
 		}
-		x := f.X
 		to := target
 		if off {
 			to += 6 // push past the bottom; the fader stops at its end
 		}
-		from, dest := image.Pt(x, cur+f.Grab), image.Pt(x, to+f.Grab)
+		from, dest := f.point(cur), f.point(to)
 		if l.holdFaders {
 			// Press and move, and keep the button down for what follows.
-			if err := l.grab(t, id, from, dest); err != nil {
+			l.lastUp.id = id // for dropGrip, should this press come to nothing
+			if err := l.grab(t, f.what+" of "+id, from, dest); err != nil {
 				return reached, err
 			}
 		} else {
-			if err := t.Screen().Drag("large fader of "+id, from, dest, 1, l.times.dragHold); err != nil {
+			if err := t.Screen().Drag(f.what+" of "+id, from, dest, 1, l.times.dragHold); err != nil {
 				return reached, err
 			}
+			// The console goes on drawing the cap as touched for a moment
+			// after the button comes up (seen 18–34 ms after, 16 Dec 2026):
+			// that mark is this program's own, not the operator's.
+			l.released[id] = time.Now()
+			l.lastUp = buttonUp{id: id, at: time.Now(), how: "drag"}
 			l.park(t, loc)
 		}
 		l.tr.step("drag")
 		now := cur
-		_, ok, err = l.watch(t, loc, l.times.drag, func(s strip.Strip, img *image.RGBA) bool {
-			r, found := f.CapRow(img)
+		_, ok, err = l.watch(t, loc, f.bounds, l.times.drag, func(s strip.Strip, img *image.RGBA) bool {
+			r, found := f.capRow(img)
 			if found {
 				now = r
 				return near(r)
@@ -380,40 +441,82 @@ func (l *Live) dragFader(t *Turn, id string, loc where, want float64, before Con
 			return l.holdFaders && s.HasFader && sameSpot(band, want, faderValue(s.FaderDB))
 		})
 		if err != nil {
-			l.dropGrip(t, dest)
+			l.dropGrip(t, id, dest)
 			return reached, err
 		}
 		if l.holdFaders {
 			if ok {
-				l.grip = &grip{id: id, loc: loc, sess: t.Session(), at: dest, last: time.Now()}
+				l.grip = &grip{id: id, loc: loc, fader: f, sess: t.Session(), at: dest, last: time.Now()}
 				l.armRelease()
 			} else {
-				l.dropGrip(t, dest)
+				l.dropGrip(t, id, dest)
 			}
 		}
 		l.tr.step("verify")
-		reached = formatDB(faderValue(f.DB(now)))
+		reached = formatDB(faderValue(f.db(now)))
 		if ok {
 			return done(now)
 		}
 		// Wherever it stopped is the console's value now.
 		delete(l.exact, id)
-		t.SetApprox(id, faderValue(f.DB(now)), FromClient)
+		t.SetApprox(id, faderValue(f.db(now)), FromClient)
 	}
 	return reached, fmt.Errorf("the fader did not reach %s after %d attempts", formatDB(want), l.times.attempts)
 }
 
-// grip is a fader the mouse button is being held on.
+// buttonUp is the last time this program released the mouse button on
+// a fader or knob. It is kept only to explain a touched mark in the log.
+type buttonUp struct {
+	id  string
+	at  time.Time
+	how string
+}
+
+// noteHeld logs what was seen when a write was refused because the
+// fader looked touched: the cap's colour, and what this program last
+// did with the mouse button. A touched mark that is this program's own
+// shows here as a recent release of the same fader. img, the frame the
+// mark was read from, is saved with the write's log entry.
+func (l *Live) noteHeld(t *Turn, id string, loc where, attempt int, img *image.RGBA) {
+	band := l.layout.Bands[loc.page]
+	cap := "cap not found"
+	if row, _, ok := band.CapRow(img, loc.n); ok {
+		c := img.RGBAAt(band.FaderPoint(loc.n, row).X, row)
+		cap = fmt.Sprintf("cap row %d colour %02x%02x%02x (blue-red %d, touched above 6)", row, c.R, c.G, c.B, int(c.B)-int(c.R))
+	}
+	ago := func(at time.Time) string {
+		if at.IsZero() {
+			return "never"
+		}
+		return fmt.Sprintf("%d ms ago", time.Since(at).Milliseconds())
+	}
+	up := "none"
+	if !l.lastUp.at.IsZero() {
+		up = fmt.Sprintf("%s on %s %s", l.lastUp.how, l.lastUp.id, ago(l.lastUp.at))
+	}
+	grip := "none"
+	if g := l.grip; g != nil {
+		grip = fmt.Sprintf("%s, last value %s", g.id, ago(g.last))
+	}
+	l.log.Record("held", fmt.Sprintf("%s attempt %d: %s; this fader let go %s (allowance %d ms); last button-up: %s; grip now: %s; frame reused from this turn: %v; hold %v mini %v",
+		id, attempt+1, cap, ago(l.released[id]), ownMark.Milliseconds(), up, grip, t.fresh, l.holdFaders, l.miniFaders), nil)
+	l.heldShot = img
+}
+
+// grip is a fader or send knob the mouse button is being held on.
 type grip struct {
-	id   string
-	loc  where
-	sess Session     // the connection the button is down on
-	at   image.Point // where the pointer is
-	last time.Time   // when the last value came
+	id      string
+	loc     where
+	fader   track       // the fader held, when send is false
+	sess    Session     // the connection the button is down on
+	at      image.Point // where the pointer is
+	last    time.Time   // when the last value came
+	send    bool        // true for an aux send knob, false for a fader
+	sendPos int         // knob position at at, when send is true
 }
 
 // grab presses on the cap and moves it, leaving the button down.
-func (l *Live) grab(t *Turn, id string, from, to image.Point) error {
+func (l *Live) grab(t *Turn, what string, from, to image.Point) error {
 	s := t.Session()
 	err := s.PointerDown(from)
 	if err == nil {
@@ -423,14 +526,16 @@ func (l *Live) grab(t *Turn, id string, from, to image.Point) error {
 	if err != nil {
 		s.PointerUp(from) // do not leave it down
 	}
-	l.log.Record("grab", "large fader of "+id, err)
+	l.log.Record("grab", what, err)
 	return err
 }
 
 // dropGrip releases a button pressed by grab that did not become a grip.
-func (l *Live) dropGrip(t *Turn, at image.Point) {
+func (l *Live) dropGrip(t *Turn, id string, at image.Point) {
 	if l.holdFaders && l.grip == nil {
 		t.Session().PointerUp(at)
+		l.released[id] = time.Now() // as after a drag: the touched mark that lingers is ours
+		l.lastUp.at, l.lastUp.how = time.Now(), "grab that did not become a grip"
 	}
 }
 
@@ -438,8 +543,8 @@ func (l *Live) dropGrip(t *Turn, at image.Point) {
 // fader follows the pointer, and the band is read again once it is let
 // go.
 func (l *Live) gripMove(t *Turn, g *grip, want float64, to int, off bool) (string, error) {
-	f := l.layout.Panel.Fader
-	dest := image.Pt(f.X, to+f.Grab)
+	f := g.fader
+	dest := f.point(to)
 	if dest != g.at {
 		if err := t.Session().PointerMove(dest); err != nil {
 			l.grip = nil // the connection broke; the button went with it
@@ -458,10 +563,10 @@ func (l *Live) gripMove(t *Turn, g *grip, want float64, to int, off bool) (strin
 	if off {
 		return "-INF", nil
 	}
-	return formatDB(f.DB(to)), nil
+	return formatDB(f.db(to)), nil
 }
 
-// letGo releases the held fader, if there is one.
+// letGo releases the held fader or send knob, if there is one.
 func (l *Live) letGo(t *Turn) {
 	g := l.grip
 	if g == nil {
@@ -475,9 +580,19 @@ func (l *Live) letGo(t *Turn) {
 		return // that connection is gone, and its button with it
 	}
 	err := t.Session().PointerUp(g.at)
-	l.log.Record("let go", "large fader of "+g.id, err)
-	l.released[g.id] = time.Now()
-	l.park(t, g.loc)
+	what := g.fader.what + " of " + g.id
+	if g.send {
+		what = "send knob of " + g.id
+	}
+	l.log.Record("let go", what, err)
+	l.lastUp = buttonUp{id: g.id, at: time.Now(), how: "let go"}
+	if g.send {
+		l.parkSends(t)
+		l.flushSends()
+	} else {
+		l.released[g.id] = time.Now()
+		l.park(t, g.loc)
+	}
 }
 
 // armRelease lets the held fader go once no value has come for
@@ -549,6 +664,7 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
 				return reached, err
 			}
+			t.fresh = false
 			continue
 		}
 		// The box ignores a click unless the pointer has rested on it
@@ -567,7 +683,7 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 		}
 		// Nothing is typed until the box is seen open on the right
 		// channel: keys sent anywhere else could do anything.
-		_, open, err := l.watch(t, loc, l.times.boxOpen, func(s strip.Strip, img *image.RGBA) bool {
+		_, open, err := l.watch(t, loc, image.Rectangle{}, l.times.boxOpen, func(s strip.Strip, img *image.RGBA) bool {
 			return panel.BoxState(img) == strip.BoxOpen
 		})
 		if err != nil {
@@ -584,6 +700,7 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
 				return reached, err
 			}
+			t.fresh = false
 			continue
 		}
 		if err := t.Screen().Type("fader value for "+id, text); err != nil {
@@ -592,7 +709,7 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 		if err := t.Screen().Key("enter the fader value", vnc.KeyEnter); err != nil {
 			return reached, err
 		}
-		s, ok, err := l.watch(t, loc, l.times.fader, func(s strip.Strip, img *image.RGBA) bool {
+		s, ok, err := l.watch(t, loc, image.Rectangle{}, l.times.fader, func(s strip.Strip, img *image.RGBA) bool {
 			return panel.BoxState(img) == strip.BoxClosed && s.HasFader && sameSpot(band, want, faderValue(s.FaderDB))
 		})
 		if err != nil {
@@ -612,6 +729,7 @@ func (l *Live) setFader(t *Turn, id string, loc where, want float64, before Cont
 			if err := t.Screen().Key("close the fader box", vnc.KeyEscape); err != nil {
 				return reached, err
 			}
+			t.fresh = false
 		}
 	}
 	return reached, fmt.Errorf("the fader did not reach %s after %d attempts", formatDB(want), l.times.attempts)

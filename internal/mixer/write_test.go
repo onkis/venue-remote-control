@@ -673,3 +673,136 @@ func TestGrabThatDoesNotMoveTheFaderReleasesTheButton(t *testing.T) {
 		t.Errorf("%d presses, %d releases; every failed grab must release", downs, ups)
 	}
 }
+
+// miniDragger is a dragger that drags the band's small fader.
+func miniDragger(t *testing.T, frames ...string) (*Live, *screen.DryRun, *syncBuffer) {
+	l, d, log := dragger(t, frames...)
+	if err := l.Do(bg, Command{Name: "mini mode", Priority: Write, Run: func(*Turn) error { l.miniFaders = true; return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	return l, d, log
+}
+
+func TestMiniFaderIsDraggedInTheBand(t *testing.T) {
+	// Channel 28 at -2.9 dB: the small fader's cap is at row 624. At
+	// -10 dB it is at row 635. The pointer grabs 11 rows into the cap,
+	// in the strip's centre column (x 452).
+	l, d, log := miniDragger(t, "inputs-ch28-clear.png", "inputs-ch28-fader-10.png")
+	if err := l.Set(bg, "in.28.fader", -10.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	if len(a) != 1 || a[0].Kind != "drag" || a[0].At != image.Pt(452, 635) || a[0].To != image.Pt(452, 646) {
+		t.Fatalf("actions = %+v, want one drag from (452,635) to (452,646)", a)
+	}
+	c := l.State().Controls["in.28.fader"]
+	if c.Value != -10.0 || !c.Approx || c.From != FromClient {
+		t.Errorf("state = %+v, want -10, approximate, from the client", c)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Reached != "-10.0 dB" {
+		t.Errorf("log = %+v", w)
+	}
+	// A value on the same pixel sends nothing more.
+	if err := l.Set(bg, "in.28.fader", -10.0); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(did(d)); n != 1 {
+		t.Errorf("a value on the same pixel sent %d more actions", n-1)
+	}
+}
+
+func TestMiniFaderDragSelectsNothing(t *testing.T) {
+	// Channel 27 is not the selected strip. The screen never changes, so
+	// the write fails; what matters is that only drags were sent.
+	l, d, _ := miniDragger(t, "inputs-ch28-clear.png")
+	before, ok := l.State().Controls["in.27.fader"].Value.(float64)
+	if !ok {
+		t.Fatal("channel 27 has no fader in this frame")
+	}
+	want := -20.0
+	if before < -15 {
+		want = 0
+	}
+	if err := l.Set(bg, "in.27.fader", want); err == nil || !strings.Contains(err.Error(), "after 3 attempts") {
+		t.Fatalf("err = %v", err)
+	}
+	a := did(d)
+	if len(a) != 3 {
+		t.Fatalf("actions = %+v, want three drags", a)
+	}
+	for _, x := range a {
+		if x.Kind != "drag" || x.At.X != 452-15 {
+			t.Errorf("action %+v, want a drag on channel 27's small fader", x)
+		}
+	}
+}
+
+func TestMiniFaderRefusesAHeldFaderAndDragsToOff(t *testing.T) {
+	l, d, log := miniDragger(t, "inputs-ch28-held.png")
+	if err := l.Set(bg, "in.28.fader", -5.0); !errors.Is(err, ErrHeld) {
+		t.Fatalf("err = %v, want ErrHeld", err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	// The refusal is explained in the log, with the frame it was read from.
+	if h := log.entries(t, "held"); len(h) != 1 || !strings.Contains(h[0].Target, "in.28.fader attempt 1: cap row") || !strings.Contains(h[0].Target, "last button-up: none") {
+		t.Errorf("held log = %+v", h)
+	}
+	if w := log.entries(t, "write"); len(w) != 1 || w[0].Screenshot == "" {
+		t.Errorf("write log = %+v, want a screenshot of the touched fader", w)
+	}
+	// Off: the drag goes past the bottom row (667).
+	l2, d2, _ := miniDragger(t, "inputs-ch28-clear.png")
+	_ = l2.Set(bg, "in.28.fader", FaderOff)
+	if a := did(d2); len(a) == 0 || a[0].To != image.Pt(452, 667+6+11) {
+		t.Errorf("actions = %+v, want a drag to below the bottom of the travel", a)
+	}
+}
+
+func TestHeldMiniFaderTakesOneMovePerValue(t *testing.T) {
+	l, d := holder(t, time.Hour, "inputs-ch28-clear.png", "inputs-ch28-fader-10.png")
+	if err := l.Do(bg, Command{Name: "mini mode", Priority: Write, Run: func(*Turn) error { l.miniFaders = true; return nil }}); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Set(bg, "in.28.fader", -10.0); err != nil {
+		t.Fatal(err)
+	}
+	a := d.Actions()
+	if kinds(d) != "down move" || a[0].At != image.Pt(452, 635) || a[1].At != image.Pt(452, 646) {
+		t.Fatalf("actions = %+v, want press on the small cap and one move, button left down", a)
+	}
+	// Further values: one move each. 0 dB is row 620, -20 dB row 649.
+	if err := l.Set(bg, "in.28.fader", 0.0); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Set(bg, "in.28.fader", -20.0); err != nil {
+		t.Fatal(err)
+	}
+	a = d.Actions()
+	if kinds(d) != "down move move move" || a[2].At != image.Pt(452, 620+11) || a[3].At != image.Pt(452, 649+11) {
+		t.Fatalf("actions = %+v", a)
+	}
+	l.Close()
+	a = d.Actions()
+	if len(a) < 5 || a[4].Kind != "up" || a[4].At != image.Pt(452, 660) {
+		t.Errorf("after Close actions = %+v, want the button released at (452,660)", a)
+	}
+}
+
+func TestTouchedMarkLeftByOurOwnDragIsNotTheOperator(t *testing.T) {
+	// After the drag the console still draws the cap as touched for a
+	// moment. The next read must not take that for the operator: the
+	// write goes on trying rather than being refused as held.
+	l, d, log := miniDragger(t, "inputs-ch28-clear.png", "inputs-ch28-held.png")
+	err := l.Set(bg, "in.28.fader", -20.0)
+	if err == nil || errors.Is(err, ErrHeld) || !strings.Contains(err.Error(), "after 3 attempts") {
+		t.Fatalf("err = %v, want the drag retried, not refused as held", err)
+	}
+	if a := did(d); len(a) != 3 {
+		t.Errorf("actions = %+v, want three drags", a)
+	}
+	if h := log.entries(t, "held"); len(h) != 0 {
+		t.Errorf("held log = %+v, want none", h)
+	}
+}
