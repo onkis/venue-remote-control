@@ -69,6 +69,18 @@ bin/venue show list                   # list the show files on Filing > Load
 bin/venue --help
 ```
 
+## Run it on TrueNAS SCALE
+
+There is a container image for a NAS that can reach the console's network. Build and push it from a computer with Docker (set `IMAGE` to your own repository):
+
+```
+make image        # build for linux/amd64 and keep it locally
+make image-demo   # try it: a pretend console on http://localhost:8080
+make push         # build and push to Docker Hub
+```
+
+On TrueNAS, paste `deploy/truenas/compose.yaml` into Apps > Discover Apps > Install via YAML and fill in the console's address, its password, and a dataset for the app's files. The container runs as TrueNAS's `apps` user (568) and keeps what it has read in `/data`.
+
 ## If something does not work
 
 - **It cannot connect.** Check `VENUE_VNC_ADDR` and that ECx is on. If the computer has a VPN running, the VPN may have taken the route to the console's network: set `VENUE_VNC_BIND` to the interface that reaches the console, such as `en0`.

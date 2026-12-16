@@ -4,6 +4,7 @@ import { connect } from "./ws.js";
 import { Levels, MeterBridge } from "./meters.js";
 import { ControlStore } from "./controls.js";
 import { MixView } from "./mix.js";
+import { toggle as toggleStrip } from "./userbank.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -140,7 +141,97 @@ function renderBanks() {
     };
     box.append(b);
   }
+  renderUserBank(box);
 }
+
+// ---- USER bank (spec 40) ----
+
+// USER shows only the strips picked for this console page; EDIT opens
+// the picker. Both are in MIX only.
+const picker = $("user-picker");
+let pickerPage = ""; // the console page the open picker is for
+
+function renderUserBank(box) {
+  const bank = active() === mix ? mix.userBank() : null;
+  if (!bank) return;
+  const row = document.createElement("div");
+  row.className = "user-bank";
+  const user = document.createElement("button");
+  user.type = "button";
+  user.textContent = "USER";
+  user.title = bank.ids.length ? "Show only the strips you picked for this page" : "Pick the strips to show";
+  user.setAttribute("aria-pressed", String(bank.on));
+  user.onclick = () => {
+    if (!bank.ids.length) {
+      openPicker();
+      return;
+    }
+    mix.setUser(!bank.on);
+    if (narrow.matches) setDrawer(false);
+  };
+  const edit = document.createElement("button");
+  edit.type = "button";
+  edit.className = "edit";
+  edit.textContent = "EDIT";
+  edit.title = "Pick the strips in the USER bank";
+  edit.onclick = openPicker;
+  row.append(user, edit);
+  box.append(row);
+}
+
+function openPicker() {
+  const bank = mix.userBank();
+  if (!bank || picker.open) return;
+  pickerPage = bank.page;
+  $("user-picker-title").textContent = "USER bank: " + (consolePages.find((p) => p.id === bank.page)?.label ?? bank.page);
+  const box = picker.querySelector(".picks");
+  box.textContent = "";
+  for (const g of bank.groups) {
+    const h = document.createElement("h3");
+    h.textContent = g.label;
+    h.style.setProperty("--accent", `var(--accent-${g.kind})`);
+    const grid = document.createElement("div");
+    grid.className = "pick-grid";
+    for (const s of g.strips) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.strip = s.id;
+      const num = document.createElement("span");
+      num.className = "num";
+      num.textContent = s.label;
+      const name = document.createElement("span");
+      name.className = "name";
+      name.textContent = s.name;
+      b.append(num, name);
+      b.setAttribute("aria-pressed", String(bank.ids.includes(s.id)));
+      b.onclick = () => {
+        const ids = toggleStrip(mix.userBank().ids, s.id);
+        mix.setUserIds(ids);
+        b.setAttribute("aria-pressed", String(ids.includes(s.id)));
+      };
+      grid.append(b);
+    }
+    box.append(h, grid);
+  }
+  picker.showModal();
+}
+
+$("user-clear").onclick = () => {
+  mix.setUserIds([]);
+  for (const b of picker.querySelectorAll(".pick-grid button")) b.setAttribute("aria-pressed", "false");
+};
+$("user-done").onclick = () => picker.close();
+// A tap outside the box closes it, as DONE does.
+picker.addEventListener("click", (e) => {
+  if (e.target === picker) picker.close();
+});
+// Closing with strips picked shows them: that is why they were picked.
+picker.addEventListener("close", () => {
+  const bank = mix.userBank();
+  if (!bank || bank.page !== pickerPage || !bank.ids.length) return;
+  mix.setUser(true);
+  if (narrow.matches) setDrawer(false);
+});
 
 // ---- Console page switch ----
 
@@ -304,6 +395,11 @@ function renderStatus() {
   renderSnapshot();
   wantSends();
   mix.setPage(page);
+  // The picker lists one page's strips; it does not outlive the page.
+  if (picker.open && mix.userBank()?.page !== pickerPage) {
+    pickerPage = "";
+    picker.close();
+  }
   renderBanks();
   levels.setStale(!up || !!stale);
   // The banner changes the height left for the view.

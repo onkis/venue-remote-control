@@ -255,6 +255,7 @@ func TestStaticFilesAreServed(t *testing.T) {
 		"/style.css":                        {"text/css", "--meter-green"},
 		"/app.js":                           {"text/javascript", "MeterBridge"},
 		"/ws.js":                            {"text/javascript", "WebSocket"},
+		"/userbank.js":                      {"text/javascript", "export function pick"},
 		"/meters.js":                        {"text/javascript", "export function ease"},
 		"/meters.test.js":                   {"text/javascript", "export function run"},
 		"/test.html":                        {"text/html", "meters.test.js"},
