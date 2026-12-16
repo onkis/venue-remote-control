@@ -30,6 +30,7 @@ func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, s
 	envFile, _ := cmd.Flags().GetString("env-file")
 	typeFaders, _ := cmd.Flags().GetBool("type-faders")
 	holdFaders, _ := cmd.Flags().GetBool("hold-faders")
+	miniFaders, _ := cmd.Flags().GetBool("mini-faders")
 	// Only serve sweeps names by itself; other commands never do.
 	noNameSweep := true
 	if cmd.Flags().Lookup("no-name-sweep") != nil {
@@ -66,7 +67,7 @@ func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, s
 	if err != nil {
 		return nil, "", err
 	}
-	opt := mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders,
+	opt := mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders, MiniFaders: miniFaders,
 		NameFont: nameFont, NameCache: "var/names.json", NoNameSweep: noNameSweep,
 		ValueFont: valueFont, SendCache: "var/sends.json"}
 	for _, f := range with {
@@ -200,6 +201,7 @@ func serveCmd() *cobra.Command {
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value (exact, about 0.7 s) instead of dragging the console's fader")
 	cmd.Flags().Bool("timing", false, "log where the time goes for every change a browser makes, to var/timing.jsonl and here")
 	cmd.Flags().Bool("hold-faders", false, "keep the mouse button down on a fader while values keep coming (faster; not yet proven on the console)")
+	cmd.Flags().Bool("mini-faders", false, "drag the strip's small fader in the band instead of selecting the channel and dragging its large one (no select; about 0.75 dB a pixel)")
 	cmd.Flags().Bool("no-name-sweep", false, "do not select each strip in turn to read its name the first time a page is shown")
 	cmd.Flags().Bool("read-only", false, "show the console but change nothing on it except the page it shows")
 	cmd.Flags().DurationVar(&latency, "demo-latency", mixer.DefaultDemoLatency, "how long each write takes in the demo")

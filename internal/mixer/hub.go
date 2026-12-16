@@ -145,6 +145,10 @@ type Options struct {
 	// button is released when another control is written, the page is
 	// changed, no value has come for a short while, or on Close.
 	HoldFaders bool
+	// MiniFaders drags the band's small fader instead of the selected
+	// channel's large one: no select is needed, but a pixel is worth
+	// about 0.75 dB rather than 0.23. Ignored with TypeFaders.
+	MiniFaders bool
 }
 
 type place struct {

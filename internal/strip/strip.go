@@ -390,6 +390,23 @@ func (b Band) capRow(img *image.RGBA, x int) (row int, touched, ok bool) {
 	return 0, false, false
 }
 
+// CapRow finds the top row of strip n's small fader cap, and whether it
+// is drawn in its held colour.
+func (b Band) CapRow(img *image.RGBA, n int) (row int, touched, ok bool) {
+	x, found := b.X(n)
+	if !found {
+		return 0, false, false
+	}
+	return b.capRow(img, x+centre)
+}
+
+// FaderPoint is where to press on strip n's small fader when its cap's
+// top row is capRow: the middle of the cap.
+func (b Band) FaderPoint(n, capRow int) image.Point {
+	x, _ := b.X(n)
+	return image.Pt(x+centre, capRow+grooveAt)
+}
+
 // DB converts a cap row to a level, interpolating between taper points.
 func (b Band) DB(row int) float64 {
 	t := b.Taper

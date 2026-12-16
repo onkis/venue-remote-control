@@ -52,9 +52,14 @@ type Live struct {
 	// button is held on, or nil; released is when each fader was last
 	// let go. Owner goroutine only, as is gripTimer.
 	holdFaders bool
-	grip       *grip
-	gripTimer  *time.Timer
-	released   map[string]time.Time
+	// miniFaders: see Options.MiniFaders.
+	miniFaders bool
+	// lastUp and heldShot explain a refused write in the log: see noteHeld.
+	lastUp    buttonUp
+	heldShot  *image.RGBA
+	grip      *grip
+	gripTimer *time.Timer
+	released  map[string]time.Time
 	// typeFaders: see Options.TypeFaders.
 	typeFaders bool
 	// boxHold is how long the click on the fader box is held.
@@ -98,7 +103,7 @@ const pageWait = 4 * time.Second
 // layout. Options.OnFrame is replaced.
 func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 	l := &Live{meterCast: newMeterCast(), layout: layout, bands: map[string][]slot{}, pages: map[string][]string{}, settle: pageSettle,
-		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, typeFaders: opt.TypeFaders, holdFaders: opt.HoldFaders, released: map[string]time.Time{}, exact: map[string]float64{}}
+		where: map[string]where{}, times: defaultWriteTimes, log: opt.Log, boxHold: vnc.HoldFast, typeFaders: opt.TypeFaders, holdFaders: opt.HoldFaders, miniFaders: opt.MiniFaders && !opt.TypeFaders, released: map[string]time.Time{}, exact: map[string]float64{}}
 	for _, page := range []string{PageInputs, PageOutputs} {
 		band, ok := layout.Bands[page]
 		if !ok {

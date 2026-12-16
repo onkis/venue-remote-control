@@ -87,6 +87,7 @@ Build in order. Each spec is small and stands alone.
 | 35 | [Channel EDIT view](35-edit-view.md) | Run | |
 | 36 | [Outputs](36-outputs.md) | Run | |
 | 37 | [Console screen peek](37-screen-peek.md) | Run | |
+| 38 | [Drag the small fader](38-mini-fader-drag.md) | Crawl | built behind `--mini-faders`; not yet run on the console |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

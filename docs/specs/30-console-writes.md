@@ -78,7 +78,7 @@ The first value for a fader is written as above, but the mouse button stays down
   - if the first press-and-move does not show the fader at the target.
 - If the connection is replaced while held, the grip is forgotten; nothing is sent to the new connection.
 - A held fader's values are not read back until it is let go. Then the band is read as usual.
-- The band marks a fader held by the mouse as touched. A touched mark within a second of this program's own release is not taken for the operator.
+- The band marks a fader held by the mouse as touched. A touched mark within 200 ms of this program's own release is not taken for the operator (was 1 s until 16 Dec 2026; see spec 38).
 - **Off by default** until these are checked on the console: that a cap held by the mouse is still found on screen (if not, the band's small fader is used), that moves with the button down follow as single drags do, how long the touched mark lasts after release, and what the console does if the connection drops with the button down. If the server is killed outright (not Ctrl-C) the button is not released by us.
 - While held, the operator cannot move that fader on the console's screen, and a physical move of it fights the mouse.
 

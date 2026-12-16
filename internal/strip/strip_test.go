@@ -1,6 +1,7 @@
 package strip_test
 
 import (
+	"image"
 	"math"
 	"slices"
 	"testing"
@@ -305,5 +306,15 @@ func TestClipFollowsTheConsolesRedMeter(t *testing.T) {
 		if s.N != 10 && s.Clip {
 			t.Errorf("strip %d reads as clipping", s.N)
 		}
+	}
+}
+
+func TestCapRowAndFaderPoint(t *testing.T) {
+	b := strip.Band{Banks: []strip.Bank{{Name: "in", First: 25, Count: 8, X: 401}}, Pitch: 15}
+	if p := b.FaderPoint(4, 624); p != image.Pt(452, 635) {
+		t.Errorf("FaderPoint = %v, want (452,635)", p)
+	}
+	if _, _, ok := b.CapRow(image.NewRGBA(image.Rect(0, 0, 10, 10)), 9); ok {
+		t.Error("CapRow found a cap on a strip the band does not have")
 	}
 }
