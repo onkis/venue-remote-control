@@ -39,7 +39,7 @@ From the mixer spike (`docs/spikes/20-mixer-report.md`, 2026-12-09, over Wi-Fi):
 - In the band, the middle cell is solo (yellow) and the bottom cell is mute (red).
 - Selecting a channel redraws the selected-channel panel, about 2 MB of Raw pixels. Watching only the band, the selection shows in about 0.2 s; watching the whole screen, about 0.5 s (spec 24).
 - The reference show uses 38 input channels; strips 39–48 are not drawn.
-- F1 shows the Inputs page and F2 the Outputs page, in about 0.2 s (checked 2026-12-09). The console draws a new page in pieces, so a band is read only once its page has settled.
+- F1 shows the Inputs page and F2 the Outputs page, in about 0.2 s (checked 2026-12-09). F3 to F7 show Filing, Snapshots, Patchbay, Plug-Ins and Options (checked 2026-12-16). The console draws a new page in pieces, so a band is read only once its page has settled.
 - On the Outputs page the band shows outputs (aux, PQ, matrix, group, VCA, LMR) instead of inputs. On the Snapshots page the input band stays visible.
 - The console sometimes ignores a remote click while someone is touching the surface.
 - The remote pointer and the selected channel are shared with the FOH screen.
@@ -88,6 +88,7 @@ Build in order. Each spec is small and stands alone.
 | 36 | [Outputs](36-outputs.md) | Run | |
 | 37 | [Console screen peek](37-screen-peek.md) | Run | |
 | 38 | [Drag the small fader](38-mini-fader-drag.md) | Crawl | built; on by default since 16 Dec 2026 (Mike, after using it on the console); timed runs not yet recorded |
+| 39 | [Recall the next and previous snapshot](39-snapshot-step.md) | Crawl | built; timed on the console 16 Dec 2026 (188 ms p50 from the Inputs page); not yet used from the browser on the console |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 
@@ -106,6 +107,7 @@ Numbers 03–19 are not used, so the archived specs keep their numbers.
 - **Outputs are fully allowed.** Main, aux masters, groups and VCAs are normal mixer controls with no guard (2026-12-09).
 - **Specs 03–16 are archived** (2026-12-09).
 - **Spec 20 gates the speed numbers** (2026-12-09).
+- **Snapshot PREV and NEXT recall on one tap**, with no arming tap, and the console goes back to the operator's page afterwards (2026-12-16, spec 39).
 
 ### Claude's calls
 

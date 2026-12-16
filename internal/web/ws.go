@@ -31,6 +31,9 @@ import (
 //	set     change one control: id, value, and a seq the client chooses.
 //	        The id "console.page" with "inputs" or "outputs" changes
 //	        the page on the console's own screen.
+//	        The id "snapshot.step" with "next" or "prev" recalls the
+//	        snapshot after or before the last recalled one. The control
+//	        "snapshot.current" holds its number and name.
 
 type helloMsg struct {
 	Type     string `json:"type"`

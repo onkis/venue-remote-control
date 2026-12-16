@@ -89,6 +89,10 @@ bridge.onbanks = renderBanks;
 mix.onbanks = renderBanks;
 
 store.onchange = (id) => {
+  if (id === "snapshot.current") {
+    renderSnapshot();
+    return;
+  }
   mix.controlChanged(id);
   if (id.endsWith(".fader") || id.endsWith(".mute")) bridge.regroup();
 };
@@ -185,6 +189,50 @@ function say(text) {
   renderStatus();
 }
 
+// ---- Snapshots ----
+
+// PREV and NEXT, in the drawer, recall the snapshot before or after the last recalled
+// one, as the Previous and Next switches on the console do. One tap
+// recalls: there is no second tap to confirm (spec 39).
+let snapSeq = 0;
+let snapPending = ""; // "next" or "prev" while the console has not answered
+
+function renderSnapshot() {
+  const name = store.value("snapshot.current");
+  const label = $("snapshot");
+  label.hidden = typeof name !== "string" || name === "";
+  // The console sends a picture of its status bar's row; the demo, text.
+  const picture = !label.hidden && name.startsWith("data:image/");
+  label.classList.toggle("picture", picture);
+  if (picture) {
+    let img = label.firstElementChild;
+    if (!img) {
+      label.textContent = "";
+      img = label.appendChild(document.createElement("img"));
+      img.alt = "Last recalled snapshot";
+    }
+    if (img.src !== name) img.src = name;
+  } else {
+    label.textContent = label.hidden ? "" : name;
+  }
+  $("snap-box").hidden = store.readOnly;
+  const off = !!snapPending || store.readOnly || !status.controlUp || !status.console?.connected;
+  $("snap-prev").disabled = off;
+  $("snap-next").disabled = off;
+  // The tapped button shows the yellow dot until the console answers.
+  $("snap-prev").classList.toggle("pending", snapPending === "prev");
+  $("snap-next").classList.toggle("pending", snapPending === "next");
+}
+
+function stepSnapshot(dir) {
+  if (snapPending) return;
+  snapSeq = store.nextSeq();
+  snapPending = control.send({ type: "set", seq: snapSeq, id: "snapshot.step", value: dir }) ? dir : "";
+  renderSnapshot();
+}
+$("snap-prev").onclick = () => stepSnapshot("prev");
+$("snap-next").onclick = () => stepSnapshot("next");
+
 // ---- Aux sends ----
 
 // The console shows a channel's sends only on its Inputs page, with
@@ -253,6 +301,7 @@ function renderStatus() {
     : page && !consolePages.some((p) => p.id === page) ? page + " page" : "";
   $("read-names").disabled = !up || !!stale || sweeping || store.readOnly;
   renderPages();
+  renderSnapshot();
   wantSends();
   mix.setPage(page);
   renderBanks();
@@ -273,6 +322,7 @@ function renderHello(m) {
   store.writable = m.writable || null;
   $("names-box").hidden = !!m.demo; // the demo's names are always known
   mix.lockChanged();
+  renderSnapshot();
 }
 
 // ---- Sockets ----
@@ -286,6 +336,7 @@ control = connect("/ws", {
   onclose() {
     status.controlUp = false;
     pagePending = "";
+    snapPending = "";
     store.disconnected();
     renderStatus();
   },
@@ -315,6 +366,10 @@ control = connect("/ws", {
           pagePending = "";
           if (m.type === "error") say("The console page did not change: " + m.message);
           else renderPages();
+        } else if (m.seq === snapSeq && snapPending) {
+          snapPending = "";
+          if (m.type === "error") say("No snapshot was recalled: " + m.message);
+          renderSnapshot();
         } else if (m.seq === namesSeq && m.id === "names.sweep") {
           if (m.type === "error") say("Names were not read: " + m.message);
         } else if (!store.reply(m) && m.type === "error" && !m.id) {
@@ -385,6 +440,8 @@ document.addEventListener("visibilitychange", () => {
   else for (const v of views) v.view.stop();
 });
 
-setDrawer(false);
+// The drawer starts open. On a narrow screen it lies over the view, so
+// there it starts closed.
+setDrawer(!narrow.matches);
 show(current);
 renderStatus();

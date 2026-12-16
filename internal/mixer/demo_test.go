@@ -338,6 +338,9 @@ func TestDemoShowContents(t *testing.T) {
 			sends++
 			continue
 		}
+		if id == SnapshotCurrent {
+			continue
+		}
 		g, _, p, err := ParseID(id)
 		if err != nil {
 			t.Errorf("state holds an id that does not parse: %q", id)

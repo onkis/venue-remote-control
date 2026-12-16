@@ -43,6 +43,13 @@ const (
 	// Outputs page.
 	KeyF1 Key = 0xffbe
 	KeyF2 Key = 0xffbf
+	// F3 to F7 show Filing, Snapshots, Patchbay, Plug-Ins and Options
+	// (pressed once each on the console, 16 Dec 2026).
+	KeyF3 Key = 0xffc0
+	KeyF4 Key = 0xffc1
+	KeyF5 Key = 0xffc2
+	KeyF6 Key = 0xffc3
+	KeyF7 Key = 0xffc4
 )
 
 // Pointer hold times, per pointer state.

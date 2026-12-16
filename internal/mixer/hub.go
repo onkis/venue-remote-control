@@ -494,9 +494,12 @@ func (h *Hub) moved(cur place) bool {
 // they have moved it since.
 func (h *Hub) putBack() {
 	cur, err := h.look()
-	if err == nil && cur.sel == 0 && cur.page == h.lastSet.page {
+	if err == nil && cur.sel == 0 && cur.page == h.lastSet.page && cur.page == h.restore.page {
 		return // cannot read the selection yet; try on the next poll
 	}
+	// On another page than the one to go back to, an unreadable
+	// selection is no reason to wait: a page such as Snapshots has no
+	// strips to select, and would never be left.
 	want := *h.restore
 	h.restore = nil
 	if err != nil || h.moved(cur) {
@@ -638,6 +641,45 @@ func (t *Turn) ShowPage(page string) error {
 	h.lastSet = cur
 	h.setStatus(func(s *Status) { s.Page = cur.page })
 	return nil
+}
+
+// Visit shows page, runs fn, and goes straight back to the page the
+// console was on. It is for a short job on a page with no strips to
+// select, such as Snapshots. Neither page is read in full: only the
+// tabs are watched, so Frame is out of date elsewhere and fn must
+// refresh the regions it needs. The page in Status does not change, and
+// the Hub's memory of the operator's place is left as it was.
+//
+// If the console is already on page, fn runs and the page stays. If the
+// way back fails, the Hub tries again once the queue is quiet.
+func (t *Turn) Visit(page string, fn func() error) error {
+	h := t.h
+	cur, err := t.look()
+	if err != nil {
+		return err
+	}
+	if cur.page == page {
+		return fn()
+	}
+	lastSet, restore := h.lastSet, h.restore
+	t.fresh = false
+	if err := h.console.ShowPage(t, page); err != nil {
+		return err
+	}
+	ferr := fn()
+	h.unseen = true // whatever fn changed, the next poll must look
+	if cur.page != "" && h.console.ShowPage(t, cur.page) == nil {
+		h.lastSet, h.restore = lastSet, restore
+		return ferr
+	}
+	// Still on the visited page: leave putBack a place to return to.
+	h.lastSet = place{page: page}
+	if h.restore = restore; h.restore == nil && cur.page != "" {
+		h.restore = &cur
+	}
+	h.active = time.Now()
+	h.setStatus(func(s *Status) { s.Page = page })
+	return ferr
 }
 
 // Yield lets waiting work of a higher priority run, and for a

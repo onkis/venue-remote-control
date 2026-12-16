@@ -60,6 +60,43 @@ type Layout struct {
 	TabClickY int `json:"tab_click_y"`
 	// Panel describes the selected-channel panel on the Inputs page.
 	Panel Panel `json:"panel"`
+	// Snapshots describes the Snapshots page and the status bar.
+	Snapshots Snapshots `json:"snapshots"`
+}
+
+// Snapshots locates the controls that recall the previous and next
+// snapshot. The zero value means they have not been measured.
+type Snapshots struct {
+	// Prev and Next are the (–) and (+) buttons above the Snapshots
+	// list. One click targets and recalls, counted from the last
+	// recalled snapshot.
+	Prev [2]int `json:"prev"`
+	Next [2]int `json:"next"`
+	// MainTab is a point on the page's MAIN sub-tab that is light while
+	// MAIN is showing and dark while RECALL SAFE is. MainTabClick is
+	// where to click to show MAIN.
+	MainTab      [2]int `json:"main_tab"`
+	MainTabClick [2]int `json:"main_tab_click"`
+	// Recalled is the status bar's row [x0, y0, x1, y1] that names the
+	// last recalled snapshot. It is on every page.
+	Recalled [4]int `json:"recalled"`
+}
+
+// MainShowing reports whether the Snapshots page in img shows its MAIN
+// sub-tab, the one with the (–) and (+) buttons.
+func (s Snapshots) MainShowing(img *image.RGBA) bool {
+	c := img.RGBAAt(s.MainTab[0], s.MainTab[1])
+	return (int(c.R)+int(c.G)+int(c.B))/3 >= 0xb0
+}
+
+// MainTabRect is a small region around MainTab.
+func (s Snapshots) MainTabRect() image.Rectangle {
+	return image.Rect(s.MainTab[0]-2, s.MainTab[1]-2, s.MainTab[0]+3, s.MainTab[1]+3)
+}
+
+// RecalledRect is Recalled as a rectangle.
+func (s Snapshots) RecalledRect() image.Rectangle {
+	return image.Rect(s.Recalled[0], s.Recalled[1], s.Recalled[2], s.Recalled[3])
 }
 
 // Panel locates controls of the selected channel's panel.
@@ -474,6 +511,17 @@ func (l Layout) Page(img *image.RGBA) string {
 		}
 	}
 	return found
+}
+
+// TabsRect is a thin strip of the screen holding every point Page looks
+// at. Asking the console for changes to it alone shows a page change
+// without waiting for the whole new page, about 3 MB of pixels.
+func (l Layout) TabsRect() image.Rectangle {
+	var r image.Rectangle
+	for _, p := range l.Tabs {
+		r = r.Union(image.Rect(p[0]-2, p[1]-2, p[0]+3, p[1]+3))
+	}
+	return r
 }
 
 // TabPoint returns where to click to show page.

@@ -28,6 +28,9 @@ type ScreenConsole struct {
 	// Attempts is how many times to click. Zero means 3. Selecting a
 	// strip and showing a page are safe to repeat.
 	Attempts int
+	// NoPageKeys makes ShowPage click the page's tab without trying the
+	// page's key first.
+	NoPageKeys bool
 }
 
 func (c ScreenConsole) Page(img *image.RGBA) string { return c.Layout.Page(img) }
@@ -64,16 +67,44 @@ func (c ScreenConsole) Select(t *Turn, n int) error {
 	})
 }
 
-// ShowPage clicks the page's tab and waits for it to light.
+// ShowPage presses the page's key, or clicks its tab, and waits for the
+// tab to light.
 func (c ScreenConsole) ShowPage(t *Turn, page string) error {
 	p, ok := c.Layout.TabPoint(page)
 	if !ok {
 		return fmt.Errorf("show page: no tab known for %q", page)
 	}
+	seen := func(img *image.RGBA) bool { return c.Layout.Page(img) == page }
+	// The page's key is faster than its tab: no 150 ms hold, and the
+	// pointer stays where it is. It is pressed once only: on the
+	// Snapshots page a second press may switch to RECALL SAFE, as the
+	// surface's Snapshots switch does. If the page does not show, the
+	// tab is clicked instead.
+	if key, ok := pageKeys[page]; ok && !c.NoPageKeys {
+		if err := t.Screen().Key("page "+page, key); err != nil {
+			return err
+		}
+		wait := c.Wait
+		if wait == 0 {
+			wait = 700 * time.Millisecond
+		}
+		for deadline := time.Now().Add(wait); time.Now().Before(deadline); {
+			img, err := t.RefreshRect(c.Layout.TabsRect())
+			if err != nil {
+				return err
+			}
+			if seen(img) {
+				return nil
+			}
+			if err := t.Context().Err(); err != nil {
+				return err
+			}
+		}
+	}
 	// Page tabs get the slow click that spike 00 found reliable.
-	return c.clickUntil(t, "page "+page, p, vnc.HoldSlow, image.Rectangle{}, func(img *image.RGBA) bool {
-		return c.Layout.Page(img) == page
-	})
+	// Only the tabs are watched: the rest of the new page is about 3 MB
+	// and is not needed to know the page changed.
+	return c.clickUntil(t, "page "+page, p, vnc.HoldSlow, c.Layout.TabsRect(), seen)
 }
 
 // clickUntil clicks p and waits for done, clicking again if the screen

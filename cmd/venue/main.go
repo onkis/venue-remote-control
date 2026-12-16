@@ -45,6 +45,7 @@ func main() {
 
 	root.AddCommand(serveCmd())
 	root.AddCommand(writeTestCmd())
+	root.AddCommand(snapshotTestCmd())
 	root.AddCommand(namesCmd())
 
 	if err := root.Execute(); err != nil {

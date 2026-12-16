@@ -339,6 +339,30 @@
       ]
     },
     "tab_click_y": 28,
+    "snapshots": {
+      "prev": [
+        63,
+        128
+      ],
+      "next": [
+        114,
+        128
+      ],
+      "main_tab": [
+        14,
+        81
+      ],
+      "main_tab_click": [
+        38,
+        81
+      ],
+      "recalled": [
+        512,
+        745,
+        860,
+        766
+      ]
+    },
     "panel": {
       "fader_box": [
         76,
