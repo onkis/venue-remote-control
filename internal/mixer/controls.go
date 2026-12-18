@@ -105,6 +105,22 @@ func ParseSend(id string) (ch, aux int, part string, ok bool) {
 // the console sees.
 const PageControl = "console.page"
 
+// SelectedControl is the control for the strip selected on the console.
+// Its value is a strip id such as "in.6", or "" when no strip of the
+// page on screen is marked. Setting it selects that strip, which the
+// operator at the console sees (spec 42).
+const SelectedControl = "console.selected"
+
+// checkStrip reports whether v names a numbered strip, such as "in.6".
+func checkStrip(v any) (string, bool) {
+	s, ok := v.(string)
+	if !ok {
+		return "", false
+	}
+	group, num, _, err := ParseID(s + ".fader")
+	return s, err == nil && num > 0 && StripID(group, num) == s
+}
+
 // ID builds a control id. Use num 0 for the main mix.
 func ID(group string, num int, param string) string {
 	if num == 0 {
@@ -181,6 +197,16 @@ func CheckValue(id string, value any) (any, error) {
 			return nil, fmt.Errorf("%s: want %q or %q, got %v", id, PageInputs, PageOutputs, value)
 		}
 		return value, nil
+	}
+	if id == SelectedControl {
+		s, ok := checkStrip(value)
+		if !ok {
+			return nil, fmt.Errorf("%s: want a strip such as \"in.6\", got %v", id, value)
+		}
+		return s, nil
+	}
+	if _, _, _, param, ok := ParseEQ(id); ok {
+		return checkEQ(id, param, value)
 	}
 	_, _, param, ok := ParseSend(id)
 	switch {

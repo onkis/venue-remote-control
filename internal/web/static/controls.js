@@ -12,10 +12,11 @@ export class ControlStore {
   // send(message) -> bool sends a "set" and reports whether it went.
   // The timer functions are wrapped, not passed bare: a browser refuses
   // setTimeout called as a method of another object.
-  // interval is the least time between sends for a held control.
+  // interval is the least time between sends for a held control: a
+  // number of milliseconds, or a function from a control id to one.
   constructor({ send, interval = 100, now = () => performance.now(), setTimer = (fn, ms) => setTimeout(fn, ms), clearTimer = (t) => clearTimeout(t) }) {
     this.send = send;
-    this.interval = interval;
+    this.interval = typeof interval === "function" ? interval : () => interval;
     this.now = now;
     this.setTimer = setTimer;
     this.clearTimer = clearTimer;
@@ -132,7 +133,9 @@ export class ControlStore {
   // canWrite reports whether the server will take a change to id.
   canWrite(id) {
     if (this.readOnly || !this.has(id)) return false;
-    return !this.writable || this.writable.includes(id.split(".")[0]);
+    const group = id.split(".")[0];
+    // "console.selected" is the console's own, not a strip group's.
+    return !this.writable || group === "console" || this.writable.includes(group);
   }
 
   held(id) {
@@ -160,7 +163,7 @@ export class ControlStore {
     if (!c.dirty) c.dirtyAt = this.now(); // the oldest move not yet sent
     c.dirty = true; // not yet sent
     this.onchange(id);
-    const wait = c.lastSend + this.interval - this.now();
+    const wait = c.lastSend + this.interval(id) - this.now();
     if (wait <= 0) this.sendNow(id, c);
     else if (c.timer === null) {
       c.timer = this.setTimer(() => {

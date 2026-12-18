@@ -1,0 +1,325 @@
+package mixer
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"maps"
+	"math"
+	"strconv"
+	"time"
+
+	"github.com/onkis/venue-remote-control/internal/strip"
+	"github.com/onkis/venue-remote-control/internal/vnc"
+)
+
+// EQ writes (spec 46). The channel is selected, and stays selected. A
+// switch is read first and clicked only if wrong. A number is typed
+// into its field, only once the field is seen open on that channel,
+// and the field is then read back.
+
+// eqText is what to type into a field for a value. Only a number goes
+// out: text the console cannot parse resets a control (spike 20).
+func eqText(param string, v float64) string {
+	switch param {
+	case "gain":
+		return strconv.FormatFloat(v, 'f', 1, 64)
+	case "q":
+		return strconv.FormatFloat(v, 'f', 2, 64)
+	}
+	return strconv.FormatFloat(math.Round(v), 'f', 0, 64) // freq, in Hz
+}
+
+// eqShown formats a field's value for the action log.
+func eqShown(param string, v float64) string {
+	switch param {
+	case "gain":
+		return formatDB(v)
+	case "q":
+		return strconv.FormatFloat(v, 'f', 2, 64)
+	}
+	return strconv.FormatFloat(v, 'f', 0, 64) + " Hz"
+}
+
+// eqNear reports whether the field shows what was asked for. The
+// console rounds what is typed to the steps of its own control.
+func eqNear(param string, want, got float64) bool {
+	d := math.Abs(want - got)
+	switch param {
+	case "gain":
+		return d < 0.051
+	case "q":
+		return d <= math.Max(0.021, want*0.03)
+	}
+	return d <= math.Max(1, want*0.02)
+}
+
+// eqPanel selects the channel if needed and returns a reading of its EQ
+// block and filter, by control id, once the panel can be trusted to
+// show that channel (as sendPanel does).
+func (l *Live) eqPanel(t *Turn, loc where, stripID string, ch int) (map[string]any, *image.RGBA, error) {
+	_, img, err := l.read(t, loc)
+	if err != nil {
+		return nil, nil, err
+	}
+	band, panel := l.layout.Bands[loc.page], l.layout.Panel
+	reading := func(img *image.RGBA) map[string]any {
+		return eqControls(ch, panel.EQ.Read(img, l.fieldFont), panel.HPF.Read(img, l.fieldFont))
+	}
+	box := panel.NameRect()
+	if band.IsSelected(img, loc.n) && l.name.sel == stripID && l.name.done {
+		return reading(img), img, nil // the frame reader already trusts it
+	}
+	var before []byte
+	if !band.IsSelected(img, loc.n) {
+		before = boxPixels(img, box)
+		if err := t.Select(loc.n); err != nil {
+			return nil, nil, err
+		}
+		l.tr.step("select")
+	}
+	// A channel selected for its EQ stays selected (spec 42).
+	t.Keep()
+	l.noSel = 0
+	t.Set(SelectedControl, stripID, FromClient)
+	start := time.Now()
+	var lastPix []byte
+	var last map[string]any
+	for {
+		if img, err = t.Refresh(); err != nil {
+			return nil, nil, err
+		}
+		if band.IsSelected(img, loc.n) {
+			pix, got := boxPixels(img, box), reading(img)
+			changed := before == nil || string(pix) != string(before) || time.Since(start) >= l.nameTimes.settle
+			if changed && last != nil && string(pix) == string(lastPix) && maps.Equal(got, last) {
+				return got, img, nil
+			}
+			lastPix, last = pix, got
+		}
+		if err := t.Context().Err(); err != nil {
+			return nil, nil, err
+		}
+		if time.Since(start) > l.send.times.panel {
+			return nil, nil, errors.New("the channel's panel did not settle")
+		}
+	}
+}
+
+// eqOpenField returns a number field of the panel that is open for
+// typing, if any.
+func (l *Live) eqOpenField(img *image.RGBA) bool {
+	panel := l.layout.Panel
+	for _, r := range append(panel.EQ.Fields(), panel.HPF.FreqRect()) {
+		if strip.FieldOpen(img, r) {
+			return true
+		}
+	}
+	return false
+}
+
+// setEQ makes one EQ or filter control of input channel ch match want.
+func (l *Live) setEQ(t *Turn, id string, loc where, ch int, section, band, param string, want any) (string, error) {
+	if !l.layout.Panel.EQ.Present() || l.fieldFont == nil {
+		return "", fmt.Errorf("changing the EQ is not built for this console version: %w", ErrNoWrites)
+	}
+	if b, ok := want.(bool); ok {
+		return l.setEQSwitch(t, id, loc, ch, section, band, param, b)
+	}
+	return l.setEQNumber(t, id, loc, ch, section, band, param, want.(float64))
+}
+
+func (l *Live) setEQSwitch(t *Turn, id string, loc where, ch int, section, band, param string, want bool) (string, error) {
+	panel := l.layout.Panel
+	var p image.Point
+	switch {
+	case section == "hpf":
+		p = panel.HPF.InClick()
+	case band == "" && param == "on":
+		p = panel.EQ.OnClick()
+	case band == "":
+		p = panel.EQ.AnalogClick()
+	case param == "on":
+		p = panel.EQ.Bands[band].InClick()
+	default:
+		p = panel.EQ.Bands[band].BellClick()
+	}
+	stripID := StripID("in", ch)
+	clicked := false
+	for attempt := 0; attempt < l.times.attempts; attempt++ {
+		cur, _, err := l.eqPanel(t, loc, stripID, ch)
+		if err != nil {
+			return "", err
+		}
+		l.tr.step("panel")
+		is, shown := cur[id].(bool)
+		if !shown {
+			return "", errors.New("the panel does not show this switch (the Hi and Lo bands have no bell/shelf switch in analog mode)")
+		}
+		if is == want {
+			from := FromConsole
+			if clicked {
+				from = FromClient
+			}
+			t.Set(id, want, from)
+			return fmt.Sprint(want), nil
+		}
+		if err := t.Screen().ClickAtWith(param+" switch of "+id, p, vnc.HoldFast); err != nil {
+			return "", err
+		}
+		clicked = true
+		t.Session().PointerMove(panel.EQ.Park())
+		l.tr.step("click")
+		for deadline := time.Now().Add(l.times.cell); time.Now().Before(deadline); {
+			img, err := t.Refresh()
+			if err != nil {
+				return "", err
+			}
+			got := eqControls(ch, panel.EQ.Read(img, l.fieldFont), panel.HPF.Read(img, l.fieldFont))
+			if v, ok := got[id].(bool); ok && v == want && l.layout.Bands[loc.page].IsSelected(img, loc.n) {
+				l.tr.step("verify")
+				t.Set(id, want, FromClient)
+				return fmt.Sprint(want), nil
+			}
+		}
+		t.fresh = false
+		l.tr.step("verify")
+	}
+	return fmt.Sprint(!want), fmt.Errorf("the switch did not change after %d clicks", l.times.attempts)
+}
+
+func (l *Live) setEQNumber(t *Turn, id string, loc where, ch int, section, band, param string, want float64) (string, error) {
+	panel := l.layout.Panel
+	field := panel.HPF.FreqRect()
+	if section == "eq" {
+		field = panel.EQ.Field(band, param)
+	}
+	if field.Empty() {
+		return "", fmt.Errorf("this console layout has no such field: %w", ErrNoWrites)
+	}
+	// Two clicks on one spot in quick succession are a double-click,
+	// which does not open the field: successive clicks alternate
+	// between two spots well apart.
+	l.fieldSide = !l.fieldSide
+	at := image.Pt(field.Min.X+field.Dx()/2-10, field.Min.Y+field.Dy()/2)
+	if l.fieldSide {
+		at.X += 20
+	}
+	stripID := StripID("in", ch)
+	bandLayout := l.layout.Bands[loc.page]
+	read := func(img *image.RGBA) (float64, bool) {
+		v, ok := eqControls(ch, panel.EQ.Read(img, l.fieldFont), panel.HPF.Read(img, l.fieldFont))[id].(float64)
+		return v, ok
+	}
+	closeField := func() error {
+		t.fresh = false
+		return t.Screen().Key("close the field", vnc.KeyEscape)
+	}
+	reached := ""
+	for attempt := 0; attempt < l.times.attempts; attempt++ {
+		cur, img, err := l.eqPanel(t, loc, stripID, ch)
+		if err != nil {
+			return reached, err
+		}
+		l.tr.step("panel")
+		if l.eqOpenField(img) {
+			// Left open by someone; close it without entering anything.
+			if err := closeField(); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		before, shown := cur[id].(float64)
+		if !shown {
+			return reached, errors.New("the panel does not show this field (the Hi and Lo bands have no Q in analog mode)")
+		}
+		reached = eqShown(param, before)
+		if before == want {
+			t.Set(id, want, FromConsole) // it was already so
+			return reached, nil
+		}
+		// As for the fader box, the pointer rests on the field before
+		// the click.
+		if err := t.Session().PointerMove(at); err != nil {
+			return reached, err
+		}
+		select {
+		case <-time.After(l.times.fieldRest):
+		case <-t.Context().Done():
+			return reached, t.Context().Err()
+		}
+		if err := t.Screen().ClickAtWith(param+" field of "+id, at, l.boxHold); err != nil {
+			return reached, err
+		}
+		l.tr.step("click")
+		// Nothing is typed until the field is seen open on the right
+		// channel: keys sent anywhere else could do anything.
+		// Only the field is asked for: a whole-screen update takes
+		// longer, and the selection was read a moment ago.
+		near := field.Inset(-6)
+		open := false
+		for deadline := time.Now().Add(l.times.boxOpen); !open; {
+			if img, err = t.RefreshRect(near); err != nil {
+				return reached, err
+			}
+			open = strip.FieldOpen(img, field)
+			if time.Now().After(deadline) {
+				break
+			}
+		}
+		if !open {
+			t.fresh = false
+			continue
+		}
+		if !bandLayout.IsSelected(img, loc.n) {
+			// The selection moved under us. Close the field and start again.
+			if err := closeField(); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		l.tr.step("open")
+		if err := t.Screen().Type(param+" value for "+id, eqText(param, want)); err != nil {
+			return reached, err
+		}
+		if err := t.Screen().Key("enter the value", vnc.KeyEnter); err != nil {
+			return reached, err
+		}
+		t.Session().PointerMove(panel.EQ.Park())
+		// The field closes and shows what the console made of it.
+		var got float64
+		var have, closed bool
+		for deadline := time.Now().Add(l.times.fader); ; {
+			if img, err = t.RefreshRect(near); err != nil {
+				return reached, err
+			}
+			closed = !strip.FieldOpen(img, field)
+			if got, have = read(img); closed && have && eqNear(param, want, got) {
+				l.tr.step("verify")
+				t.Set(id, got, FromClient)
+				return eqShown(param, got), nil
+			}
+			if time.Now().After(deadline) {
+				break
+			}
+		}
+		l.tr.step("verify")
+		if !closed {
+			if err := closeField(); err != nil {
+				return reached, err
+			}
+			continue
+		}
+		if have {
+			reached = eqShown(param, got)
+			if got != before {
+				// The console took the number and made something else
+				// of it: outside the control's range, most likely.
+				t.Set(id, got, FromConsole)
+				return reached, fmt.Errorf("the console set %s, not %s", reached, eqShown(param, want))
+			}
+		}
+		t.fresh = false
+	}
+	return reached, fmt.Errorf("the field did not take %s after %d attempts", eqShown(param, want), l.times.attempts)
+}

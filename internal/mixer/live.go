@@ -46,6 +46,9 @@ type Live struct {
 	valueFont *text.Font
 	sendCache string
 	send      sendReader
+	fieldFont *text.Font
+	eq        eqReader
+	fieldSide bool // which of two spots the next click on a number field uses
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
 	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
@@ -54,6 +57,8 @@ type Live struct {
 	holdFaders bool
 	// miniFaders: see Options.MiniFaders.
 	miniFaders bool
+	// noSel counts the frames running that showed no selected strip.
+	noSel int
 	// lastUp and heldShot explain a refused write in the log: see noteHeld.
 	lastUp    buttonUp
 	heldShot  *image.RGBA
@@ -143,6 +148,10 @@ func NewLive(src Source, layout strip.Layout, opt Options) (*Live, error) {
 	l.onName = opt.OnName
 	l.name = nameReader{readAt: map[string]time.Time{}, names: map[string]string{}, swept: map[string]bool{}}
 	l.valueFont, l.sendCache = opt.ValueFont, opt.SendCache
+	l.fieldFont = opt.FieldFont
+	if opt.FieldRest != nil {
+		l.times.fieldRest = *opt.FieldRest
+	}
 	l.send = sendReader{readAt: map[string]time.Time{}, exact: map[string]float64{}, saved: map[string]savedSend{}, times: defaultSendTimes}
 	cached := l.loadNames() // before the Hub's goroutine starts
 	cachedSends := l.loadSends()
@@ -209,6 +218,13 @@ func (l *Live) Set(ctx context.Context, id string, value any) error {
 		}
 		return l.stepSnapshot(ctx, v.(string))
 	}
+	if id == SelectedControl {
+		v, err := CheckValue(id, value)
+		if err != nil {
+			return err
+		}
+		return l.selectStrip(ctx, v.(string))
+	}
 	if id != PageControl {
 		return l.set(ctx, id, value)
 	}
@@ -245,6 +261,31 @@ func (l *Live) Set(ctx context.Context, id string, value any) error {
 				return fmt.Errorf("the console did not show the %s page", page)
 			}
 		}
+	}})
+}
+
+// selectStrip selects a strip on the console because a person asked
+// for it, so the Hub keeps it selected (spec 42).
+func (l *Live) selectStrip(ctx context.Context, id string) error {
+	loc, ok := l.where[id]
+	if !ok {
+		return fmt.Errorf("%s: this console layout has no strip %s", SelectedControl, id)
+	}
+	return l.Do(ctx, Command{Name: "select " + id, Key: SelectedControl, Priority: Write, Run: func(t *Turn) error {
+		l.letGo(t) // the pointer is needed for the click
+		s, _, err := l.read(t, loc)
+		if err != nil {
+			return fmt.Errorf("%s: %w", id, err)
+		}
+		if !s.Selected {
+			if err := t.Select(loc.n); err != nil {
+				return fmt.Errorf("%s: %w", id, err)
+			}
+		}
+		t.Keep()
+		l.noSel = 0
+		t.Set(SelectedControl, id, FromClient)
+		return nil
 	}})
 }
 
@@ -306,10 +347,31 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 		t.Set(id+".mute", s.Mute, FromConsole)
 		t.Set(id+".solo", s.Solo, FromConsole)
 	}
+	l.readSelected(t, page, img)
 	l.readName(t, page, img)
 	l.readSends(t, page, img)
+	l.readEQ(t, page, img)
 	l.autoSweep(page)
 	l.publishFrame(f)
+}
+
+// readSelected publishes which strip the band marks as selected. No
+// mark, or two, is believed only once it has lasted a few frames: the
+// console clears the old mark and draws the new one in separate pieces.
+func (l *Live) readSelected(t *Turn, page string, img *image.RGBA) {
+	id := ""
+	if n, slots := l.layout.Bands[page].Selected(img), l.bands[page]; n >= 1 && n <= len(slots) {
+		id = slots[n-1].control
+	}
+	if id == "" {
+		if l.noSel++; l.noSel < 3 {
+			t.Revisit()
+			return
+		}
+	} else {
+		l.noSel = 0
+	}
+	t.Set(SelectedControl, id, FromConsole)
 }
 
 // bandMatches reports whether the band on screen is really page's. The

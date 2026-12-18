@@ -137,3 +137,14 @@ func Layout(version string) (strip.Layout, error) {
 	}
 	return m.Layout, nil
 }
+
+// FieldFont returns the font of the number fields of the EQ block and
+// the high-pass filter on the selected channel's panel.
+func FieldFont(version string) (*text.Font, error) {
+	f, err := files.Open(path.Join("templates", version, "font-field.json"))
+	if err != nil {
+		return nil, fmt.Errorf("no field font for VENUE %s", version)
+	}
+	defer f.Close()
+	return text.LoadFont(f)
+}

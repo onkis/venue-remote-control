@@ -127,6 +127,9 @@ func (d *Demo) seed() {
 		// A spread of fader positions, and the spare channels muted.
 		fader := float64(-(i*7)%13) - 2
 		add("in", i, name, fader, i >= 33 && i <= 35, true)
+		for id, v := range demoEQ(i) {
+			d.set(id, v, FromConsole)
+		}
 		// Aux sends: a varied but repeatable spread, a few of them on.
 		for a := 1; a <= Auxes; a++ {
 			level, on := FaderOff, (i*5+a*3)%7 == 0
@@ -152,6 +155,7 @@ func (d *Demo) seed() {
 	}
 	add("main", 0, "Main", 0, false, false)
 	d.set(SnapshotCurrent, demoSnapshots[0], FromConsole)
+	d.set(SelectedControl, "in.1", FromConsole)
 	d.strips = append(d.strips, "main.l", "main.r")
 }
 
@@ -170,6 +174,13 @@ func (d *Demo) Set(ctx context.Context, id string, value any) error {
 	if id == PageControl {
 		// The demo has every strip on every page; only the status changes.
 		d.setStatus(func(s *Status) { s.Page = v.(string) })
+		return nil
+	}
+	if id == SelectedControl {
+		if _, ok := d.get(v.(string) + ".fader"); !ok {
+			return &unknownControl{v.(string)}
+		}
+		d.set(id, v, FromClient) // a select is quick on the console too
 		return nil
 	}
 	if _, ok := d.get(id); !ok {

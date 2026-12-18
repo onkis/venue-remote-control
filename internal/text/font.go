@@ -354,3 +354,58 @@ func (f *Font) resolveLookAlikes(s string) string {
 	}
 	return string(rs)
 }
+
+// ReadTight reads a row as ReadRow does, and also reads a segment the
+// font does not know as two or more glyphs it does know, set with no
+// gap between them: in the small field font a 4 touches whatever
+// follows it. A segment that splits in no way, or in ways that give
+// different text, still reads as "?".
+func (f *Font) ReadTight(img *image.RGBA, row image.Rectangle) string {
+	m := NewMask(img, row)
+	var sb strings.Builder
+	trail := defaultTrail
+	segs := Segments(m)
+	for i, s := range segs {
+		if i > 0 && s.X0-segs[i-1].X1-1 >= trail+spaceExtra {
+			sb.WriteByte(' ')
+		}
+		trail = defaultTrail
+		if g := f.classify(glyphOf(m, s)); g != nil {
+			sb.WriteString(g.Text)
+			if g.Trail != 0 {
+				trail = g.Trail
+			}
+			continue
+		}
+		if found := f.split(m, s, 3); len(found) == 1 {
+			for text := range found {
+				sb.WriteString(text)
+			}
+		} else {
+			sb.WriteByte('?')
+		}
+	}
+	return f.resolveLookAlikes(sb.String())
+}
+
+// split returns every text that s reads as when cut into at most parts
+// known glyphs.
+func (f *Font) split(m *Mask, s Segment, parts int) map[string]bool {
+	out := map[string]bool{}
+	if g := f.classify(glyphOf(m, s)); g != nil {
+		out[g.Text] = true
+	}
+	if parts < 2 {
+		return out
+	}
+	for cut := s.X0 + 1; cut <= s.X1; cut++ {
+		head := f.classify(glyphOf(m, Segment{s.X0, cut - 1}))
+		if head == nil {
+			continue
+		}
+		for rest := range f.split(m, Segment{cut, s.X1}, parts-1) {
+			out[head.Text+rest] = true
+		}
+	}
+	return out
+}

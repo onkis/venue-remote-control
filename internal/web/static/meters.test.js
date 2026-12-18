@@ -8,6 +8,7 @@ import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, f
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
 import { loadBank, saveBank, pick, toggle } from "./userbank.js";
+import { freqToX, xToFreq, gainToY, yToGain, roundFreq, dragFreq, dragGain, dragQ, qToPos, posToQ, bandDb, curveDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 function eq(got, want, what) {
   const g = JSON.stringify(got);
@@ -405,6 +406,64 @@ tests.push(
     eq(loadBank("outputs", storage), { on: false, ids: ["vca.1"] }, "wrong types");
     eq(loadBank("inputs", null), { on: false, ids: [] }, "no storage");
     saveBank("inputs", { on: true, ids: [] }, { setItem() { throw new Error("full"); } });
+  }],
+  ["EQ graph: frequency and gain map to the axes and back", () => {
+    near(freqToX(20), 0, 1e-9, "20 Hz");
+    near(freqToX(20000), 1, 1e-9, "20 kHz");
+    near(freqToX(632.5), 0.5, 1e-3, "the middle of a log axis");
+    near(freqToX(5), 0, 1e-9, "below the axis");
+    for (const f of [20, 141, 1000, 3480, 20000]) near(xToFreq(freqToX(f)), f, 1e-6, `${f} Hz round trip`);
+    eq([gainToY(18), gainToY(0), gainToY(-18), gainToY(40)], [0, 0.5, 1, 0], "gain to y");
+    for (const g of [-18, -3.9, 0, 6, 18]) near(yToGain(gainToY(g)), g, 1e-9, `${g} dB round trip`);
+  }],
+  ["EQ graph: values round as the console shows them", () => {
+    eq([roundFreq(141.4), roundFreq(999.6), roundFreq(3484), roundFreq(5), roundFreq(30000)], [141, 1000, 3480, 20, 20000], "frequency");
+    eq([formatFreq(141), formatFreq(3480), formatFreq(20000)], ["141 Hz", "3.48 kHz", "20.00 kHz"], "formatFreq");
+    eq([formatGain(3.9), formatGain(0), formatGain(-0.04), formatGain(-6.5)], ["+3.9 dB", "0.0 dB", "0.0 dB", "-6.5 dB"], "formatGain");
+    eq(formatQ(1.89), "Q 1.89", "formatQ");
+  }],
+  ["EQ graph: a drag moves by the finger's travel, and FINE by a quarter", () => {
+    eq(dragFreq(1000, 0, 600), 1000, "no travel");
+    near(dragFreq(20, 300, 600), 632, 1, "half the width from 20 Hz");
+    eq(dragFreq(1000, 6000, 600), 20000, "stops at the top");
+    eq(dragGain(0, 100, 360), 10, "100 px up of 360 is 10 dB");
+    eq(dragGain(0, 100, 360, true), 2.5, "FINE");
+    eq(dragGain(10, 1000, 360), 18, "stops at +18");
+    eq(dragGain(0, 100, 0), 0, "no height");
+    near(posToQ(qToPos(1.89)), 1.89, 0.01, "Q round trip");
+    eq(dragQ(1, 100, 200), 10, "half the travel is a factor of ten");
+    eq(dragQ(1, -1000, 200), 0.1, "stops at the bottom");
+  }],
+  ["EQ curve: a bell peaks at its frequency and leaves the ends alone", () => {
+    const bell = { type: "bell", freq: 1000, gain: 6, q: 1 };
+    near(bandDb(bell, 1000), 6, 1e-6, "at the centre");
+    ok(Math.abs(bandDb(bell, 20)) < 0.1 && Math.abs(bandDb(bell, 20000)) < 0.1, "far from the centre");
+    near(bandDb({ ...bell, gain: -6 }, 1000), -6, 1e-6, "a cut");
+    near(bandDb(bell, 500) + bandDb({ ...bell, gain: -6 }, 500), 0, 1e-6, "a cut undoes a boost");
+    ok(bandDb({ ...bell, q: 4 }, 1500) < bandDb(bell, 1500), "a higher Q is narrower");
+    eq(bandDb({ ...bell, gain: 0 }, 700), 0, "no gain is flat");
+  }],
+  ["EQ curve: shelves and the high-pass", () => {
+    const lo = { type: "loshelf", freq: 100, gain: 6, q: 0.7 };
+    near(bandDb(lo, 20), 6, 0.5, "a low shelf lifts the bottom");
+    near(bandDb(lo, 100), 3, 0.01, "half its gain at its frequency");
+    near(bandDb(lo, 20000), 0, 0.01, "and leaves the top");
+    const hi = { type: "hishelf", freq: 8000, gain: -6, q: 0.7 };
+    near(bandDb(hi, 20000), -6, 1.5, "a high shelf cuts the top");
+    near(bandDb(hi, 8000), -3, 0.01, "half its gain at its frequency");
+    near(bandDb(hi, 20), 0, 0.01, "and leaves the bottom");
+    const hpf = { type: "hpf", freq: 100 };
+    near(bandDb(hpf, 100), -3.01, 0.01, "-3 dB at the high-pass frequency");
+    near(bandDb(hpf, 50), -12.3, 0.1, "12 dB an octave below it");
+    near(bandDb(hpf, 5000), 0, 0.01, "flat well above it");
+  }],
+  ["EQ curve: bands add up, and flat bands give a flat curve", () => {
+    const flat = [{ type: "bell", freq: 400, gain: 0, q: 1 }, { type: "hishelf", freq: 8000, gain: 0, q: 0.7 }];
+    for (const f of [20, 400, 8000, 20000]) eq(curveDb(flat, f), 0, `flat at ${f}`);
+    const a = { type: "bell", freq: 1000, gain: 6, q: 1 };
+    const b = { type: "bell", freq: 1000, gain: -2, q: 1 };
+    near(curveDb([a, b], 1000), 4, 1e-6, "two bands at one frequency");
+    eq(curveDb([], 1000), 0, "no bands");
   }],
 );
 

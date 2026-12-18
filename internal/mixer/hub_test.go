@@ -566,3 +566,28 @@ func TestVisitGoesStraightBackAndLeavesTheRestoreAlone(t *testing.T) {
 		t.Error("the status reported the visited page")
 	}
 }
+
+func TestAKeptSelectionIsNotPutBack(t *testing.T) {
+	sess := newFakeSess(PageInputs, 6)
+	h, _ := newHub(t, sess, Options{})
+	// A person chooses strip 28: it stays.
+	keep := Command{Name: "choose 28", Priority: Write, Run: func(t *Turn) error {
+		if err := t.Select(28); err != nil {
+			return err
+		}
+		t.Keep()
+		return nil
+	}}
+	if err := h.Do(bg, keep); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(3 * quiet)
+	if _, sel := sess.at(); sel != 28 {
+		t.Fatalf("selected %d once the queue went quiet, want 28 kept", sel)
+	}
+	// A select borrowed after that is returned to the kept strip.
+	if err := h.Do(bg, selectCmd(30)); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the kept selection to come back", func() bool { _, sel := sess.at(); return sel == 28 })
+}

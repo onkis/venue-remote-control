@@ -4,6 +4,7 @@ import { connect } from "./ws.js";
 import { Levels, MeterBridge } from "./meters.js";
 import { ControlStore } from "./controls.js";
 import { MixView } from "./mix.js";
+import { ChannelView } from "./channel.js";
 import { toggle as toggleStrip } from "./userbank.js";
 
 const $ = (id) => document.getElementById(id);
@@ -23,18 +24,22 @@ const levels = new Levels();
 // A held fader sends its newest value every 20 ms. With --hold-faders
 // each held move takes under a millisecond on the server, and even
 // without it the Hub keeps only the newest queued value per control.
-const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: 20 });
+// An EQ number is typed on the console, which takes far longer, so a
+// held EQ handle sends at most every 60 ms (spec 45).
+const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: (id) => (/\.(eq|hpf)\./.test(id) ? 60 : 20) });
 
 // ---- Views ----
 
 const bridge = new MeterBridge($("meters-canvas"), $("meters-view"), levels);
 const mix = new MixView($("mix-view"), store, levels);
+const channel = new ChannelView($("channel-view"), store, levels);
 
 // Views in tab order. A view gets a tab when its spec is built.
 // AUX SENDS is the MIX view with one aux's sends on the channel faders.
 const views = [
   { id: "mix", label: "MIX", view: mix, el: "mix-view" },
   { id: "sends", label: "AUX SENDS", view: mix, el: "mix-view" },
+  { id: "channel", label: "CHANNEL", view: channel, el: "channel-view" },
   { id: "meters", label: "METERS", view: bridge, el: "meters-view" },
 ];
 let aux = Number(localStorage.getItem("aux")) || 1; // the aux AUX SENDS last showed
@@ -74,9 +79,10 @@ function show(id) {
     const have = mix.auxes();
     mix.setAux(id === "sends" ? (have.includes(aux) || !have.length ? aux : have[0]) : 0);
   }
-  $("fine").hidden = shown.view !== mix;
+  $("fine").hidden = shown.view !== mix && shown.view !== channel;
   sendsPaged = false;
   if (id === "sends") wantSends();
+  if (id === "channel") wantInputs();
   active().relayout?.();
   active().start();
   renderBanks();
@@ -85,6 +91,17 @@ function show(id) {
 levels.onstrips = () => {
   bridge.regroup();
   mix.rebuild();
+  channel.rebuild();
+};
+
+// Tapping an input channel's name in MIX selects it on the console and
+// opens CHANNEL (spec 42). The view follows the console's selection, so
+// it opens even when this server may not change it.
+mix.onscribble = (strip) => {
+  if (store.value("console.selected") !== strip && !store.tap("console.selected", strip)) {
+    say(store.readOnly ? "This server is read-only: select the channel on the console." : "The channel could not be selected.");
+  }
+  show("channel");
 };
 bridge.onbanks = renderBanks;
 mix.onbanks = renderBanks;
@@ -95,6 +112,7 @@ store.onchange = (id) => {
     return;
   }
   mix.controlChanged(id);
+  channel.controlChanged(id);
   if (id.endsWith(".fader") || id.endsWith(".mute")) bridge.regroup();
 };
 store.onerror = (id, message) => say(message);
@@ -111,6 +129,7 @@ fine.onclick = () => {
   const on = fine.getAttribute("aria-pressed") !== "true";
   fine.setAttribute("aria-pressed", String(on));
   mix.setFine(on);
+  channel.setFine(on);
 };
 
 // ---- Drawer ----
@@ -331,6 +350,19 @@ $("snap-next").onclick = () => stepSnapshot("next");
 // send has been read yet, asks once for the sweep that reads them all.
 function wantSends() {
   if (current !== "sends" || demo || !status.controlUp || !status.console?.connected) return;
+  if (!wantInputs()) return;
+  if (sendsAsked || store.readOnly || status.console.names_total > 0) return;
+  sendsAsked = true;
+  if (store.ids().some((id) => id.includes(".send."))) return;
+  namesSeq = store.nextSeq();
+  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+}
+
+// wantInputs asks the console for its Inputs page, where a channel's
+// sends and EQ are, for AUX SENDS and CHANNEL. It reports whether the
+// console is on that page now.
+function wantInputs() {
+  if ((current !== "sends" && current !== "channel") || demo || !status.controlUp || !status.console?.connected) return false;
   if (status.console.page !== "inputs") {
     // Once per visit: the operator, or a write to the aux master on the
     // Outputs page, may move the console away again.
@@ -341,13 +373,9 @@ function wantSends() {
       if (!control.send({ type: "set", seq: pageSeq, id: "console.page", value: "inputs" })) pagePending = "";
       renderPages();
     }
-    return;
+    return false;
   }
-  if (sendsAsked || store.readOnly || status.console.names_total > 0) return;
-  sendsAsked = true;
-  if (store.ids().some((id) => id.includes(".send."))) return;
-  namesSeq = store.nextSeq();
-  control.send({ type: "set", seq: namesSeq, id: "names.sweep", value: true });
+  return true;
 }
 
 // ---- Names ----
@@ -394,6 +422,7 @@ function renderStatus() {
   renderPages();
   renderSnapshot();
   wantSends();
+  if (current === "channel") wantInputs();
   mix.setPage(page);
   // The picker lists one page's strips; it does not outlive the page.
   if (picker.open && mix.userBank()?.page !== pickerPage) {
@@ -418,6 +447,7 @@ function renderHello(m) {
   store.writable = m.writable || null;
   $("names-box").hidden = !!m.demo; // the demo's names are always known
   mix.lockChanged();
+  channel.lockChanged();
   renderSnapshot();
 }
 
@@ -445,6 +475,7 @@ control = connect("/ws", {
         status.console = m.status;
         store.load(m.controls);
         mix.rebuild();
+        channel.rebuild();
         if (current === "sends") show(current); // the auxes are known now
         bridge.regroup();
         renderStatus();

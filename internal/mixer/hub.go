@@ -137,6 +137,12 @@ type Options struct {
 	// is the file send readings are kept in between runs, or "".
 	ValueFont *text.Font
 	SendCache string
+	// FieldFont reads the number fields of the EQ block and the
+	// high-pass filter; nil means the EQ is not read.
+	FieldFont *text.Font
+	// FieldRest, if not nil, is how long the pointer rests on an EQ
+	// number field before the click that opens it.
+	FieldRest *time.Duration
 	// OnName, if set, is called on the owner goroutine each time a
 	// strip's name is read, with a copy of the name box as it was read.
 	OnName func(id, name string, box *image.RGBA)
@@ -618,6 +624,12 @@ func (t *Turn) Select(n int) error {
 	h.lastSet = place{cur.page, n}
 	return nil
 }
+
+// Keep makes the page and selection this turn has set the place to
+// stay: the Hub will not put the earlier ones back. It is for a person
+// choosing a strip, which the Hub treats as it treats the operator's
+// own choice at the console.
+func (t *Turn) Keep() { t.h.restore = nil }
 
 // ShowPage switches the console to page, with the same care as Select.
 func (t *Turn) ShowPage(page string) error {

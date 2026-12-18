@@ -16,6 +16,7 @@ import (
 // one spare channel of the real console, timed, then put back.
 func writeTestCmd() *cobra.Command {
 	var channel, count, aux int
+	var eq bool
 	var stripID, also string
 	cmd := &cobra.Command{
 		Use:   "write-test",
@@ -65,6 +66,9 @@ func writeTestCmd() *cobra.Command {
 			}
 			if aux > 0 {
 				return sendTest(ctx, cmd, live, channel, aux, count)
+			}
+			if eq {
+				return eqTest(ctx, cmd, live, channel, count)
 			}
 			fmt.Fprintf(out, "%s starts with mute %v, fader %v\n", stripID, mute0.Value, fader0.Value)
 			// Put the channel back whatever happens, on a fresh context.
@@ -149,6 +153,8 @@ func writeTestCmd() *cobra.Command {
 	cmd.Flags().StringVar(&also, "also", "", "a second spare strip on the same page, such as in.26: after the usual runs, set the two faders in turn")
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
+	cmd.Flags().Duration("field-rest", 0, "with --eq: how long the pointer rests on a number field before the click that opens it")
+	cmd.Flags().BoolVar(&eq, "eq", false, "with --channel: test the channel's EQ and high-pass filter instead of its mute and fader (the channel stays selected)")
 	cmd.Flags().IntVar(&aux, "aux", 0, "with --channel: test the channel's send to this aux instead of its mute and fader")
 	return cmd
 }
@@ -206,5 +212,91 @@ func sendTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channel
 	fmt.Fprintf(out, "level now reads %v\n", live.State().Controls[levelID].Value)
 	run("on", onID, func(i int) any { return (i%2 == 0) != (on0.Value == true) })
 	run("pre", preID, func(i int) any { return (i%2 == 0) != (pre0.Value == true) })
+	return nil
+}
+
+// eqTest is spec 46's acceptance run: switch and number sets on the EQ
+// and high-pass filter of a spare channel, timed, then put back. The
+// channel is left selected.
+func eqTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channel, count int) error {
+	out := cmd.OutOrStdout()
+	if channel < 1 {
+		return fmt.Errorf("--eq needs --channel")
+	}
+	if err := live.Set(ctx, mixer.SelectedControl, mixer.StripID("in", channel)); err != nil {
+		return err
+	}
+	gainID, freqID, qID := mixer.EQID(channel, "himid", "gain"), mixer.EQID(channel, "himid", "freq"), mixer.EQID(channel, "himid", "q")
+	ids := []string{gainID, freqID, qID, mixer.HPFID(channel, "freq"),
+		mixer.EQID(channel, "", "on"), mixer.EQID(channel, "lomid", "on"), mixer.EQID(channel, "hi", "shelf"), mixer.HPFID(channel, "on")}
+	start := map[string]any{}
+	for deadline := time.Now().Add(20 * time.Second); len(start) < len(ids); time.Sleep(100 * time.Millisecond) {
+		st := live.State()
+		for _, id := range ids {
+			if c, ok := st.Controls[id]; ok {
+				start[id] = c.Value
+			}
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the EQ of channel %d was not read within 20 s (got %d of %d controls; is ANALOG on?)", channel, len(start), len(ids))
+		}
+	}
+	fmt.Fprintf(out, "channel %d starts with:\n", channel)
+	for _, id := range ids {
+		fmt.Fprintf(out, "  %s = %v\n", id, start[id])
+	}
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer rcancel()
+		for _, id := range ids {
+			fmt.Fprintf(out, "put back: %s = %v (%v)\n", id, start[id], errText(live.Set(rctx, id, start[id])))
+		}
+	}()
+
+	// One set of each kind first, reported in full: the first run on a
+	// console shows whether its fields take numbers typed this way.
+	one := func(id string, v any) bool {
+		t0 := time.Now()
+		err := live.Set(ctx, id, v)
+		fmt.Fprintf(out, "set %s to %v: %s in %d ms; the console shows %v\n", id, v, errText(err), time.Since(t0).Milliseconds(), live.State().Controls[id].Value)
+		return err == nil
+	}
+	ok := one(gainID, 3.0)
+	ok = one(freqID, 2000.0) && ok
+	ok = one(qID, 1.5) && ok
+	ok = one(mixer.HPFID(channel, "freq"), 100.0) && ok
+	for _, id := range ids[4:] {
+		ok = one(id, start[id] != true) && ok
+		ok = one(id, start[id]) && ok
+	}
+	if !ok {
+		return fmt.Errorf("a first set failed; the timed runs were skipped")
+	}
+
+	run := func(what, id string, value func(i int) any) {
+		var took []time.Duration
+		failed := 0
+		for i := 0; i < count; i++ {
+			t0 := time.Now()
+			if err := live.Set(ctx, id, value(i)); err != nil {
+				failed++
+				fmt.Fprintf(out, "  %s set %d (%v) failed: %v\n", what, i+1, value(i), err)
+				continue
+			}
+			took = append(took, time.Since(t0))
+		}
+		if len(took) == 0 {
+			fmt.Fprintf(out, "%s: 0/%d reached the requested state\n", what, count)
+			return
+		}
+		sort.Slice(took, func(a, b int) bool { return took[a] < took[b] })
+		fmt.Fprintf(out, "%s: %d/%d reached the requested state; p50 %d ms, p90 %d ms, max %d ms\n", what, count-failed, count,
+			took[len(took)/2].Milliseconds(), took[len(took)*9/10].Milliseconds(), took[len(took)-1].Milliseconds())
+	}
+	inID := mixer.EQID(channel, "lomid", "on")
+	run("band IN", inID, func(i int) any { return (i%2 == 0) != (start[inID] == true) })
+	run("gain", gainID, func(i int) any { return float64(i%13) - 6 })
+	run("frequency", freqID, func(i int) any { return 500.0 + 350*float64(i%12) })
+	run("Q", qID, func(i int) any { return 0.5 + 0.4*float64(i%10) })
 	return nil
 }

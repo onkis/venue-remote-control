@@ -340,7 +340,7 @@ func TestHelloThenState(t *testing.T) {
 		t.Errorf("hello = %+v", hello)
 	}
 	st := c.next()
-	if st.Type != "state" || len(st.Controls) != 362+38*16*3 || !st.Status.Connected || st.Status.Stale {
+	if st.Type != "state" || len(st.Controls) != 363+38*16*3+38*22 || !st.Status.Connected || st.Status.Stale {
 		t.Errorf("state: type %q, %d controls, status %+v", st.Type, len(st.Controls), st.Status)
 	}
 	if got := st.Controls["in.28.name"].Value; got != "Ipod" {
