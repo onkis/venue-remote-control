@@ -10,12 +10,17 @@ VENUE 3 consoles have no control API. What they do have is ECx Ethernet Control,
 
 - **Mix.** Faders, mutes, solos and pan for input channels and FX returns, with channel names read from the console.
 - **Aux sends on faders.** Pick an aux and the faders become every channel's send to it, with ON and PRE.
+- **Channel EQ.** Tap a channel's name to open it on its own: its strip beside a graph of its four-band EQ and high-pass filter. Drag a band to set its frequency and gain; Q, band in/out, shelf or bell, and EQ in/out are beside it. The view follows whichever channel is selected on the console.
 - **Outputs.** Aux, group, matrix and VCA masters.
 - **Meters.** Every strip's meter in one view, coloured as the console colours them, with clip shown when the console shows it.
 - **Any device.** Plain HTML and JavaScript; nothing to install on the tablet. Add it to the home screen for a full-screen app.
 - **A demo console.** `venue serve --demo` runs a pretend console, so you can try all of it without a VENUE.
 
 ![Aux sends on faders](.github/assets/sends.png)
+
+![The Channel view: one channel's strip beside its EQ graph, the Hi Mid band selected](.github/assets/channel.png)
+
+![The Channel view with the Lo band selected as a shelf](.github/assets/channel-lo.png)
 
 ![The Meters view](.github/assets/meters.png)
 
