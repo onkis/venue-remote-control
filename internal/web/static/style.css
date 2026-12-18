@@ -46,6 +46,12 @@
   --solo: #c8b36d;
   --eq-curve: #00aaff;
   --eq-bg: #0a0b0c;
+  /* The EQ's bands, low to high (spec 45). */
+  --band-hpf: #1d93da;
+  --band-lo: #c9782e;
+  --band-lomid: #7ac06b;
+  --band-himid: #c8b36d;
+  --band-hi: #b36fa8;
 
   --meter-green: #49ad56;
   --meter-green-hot: #5cfa6f;
@@ -318,6 +324,7 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 
 #user-picker {
   width: min(720px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px); /* for a Safari without dvh */
   max-height: calc(100dvh - 16px);
   padding: 0;
   background: var(--bay);
@@ -356,7 +363,11 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 }
 #user-done { background: var(--led-bg) !important; color: var(--led) !important; }
 #user-picker .picks {
-  flex: 1;
+  /* Sized by its content, shrinking to scroll once the dialog reaches
+     its max-height. Not "flex: 1": the dialog has no set height, and
+     Safari resolves that zero basis to no height at all, leaving only
+     the header (seen on an iPad, 17 Dec 2026). */
+  flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -677,6 +688,157 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 .scribble .name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .scribble .name:empty { display: none; }
 .scribble .name.unconfirmed { font-style: italic; opacity: 0.6; }
+
+.scribble.tap { cursor: pointer; touch-action: manipulation; }
+
+/* CHANNEL (specs 42 and 45): the selected channel's strip, its
+   sections, and the EQ graph. */
+#channel-view {
+  --strip-w: 112px;
+  --cap-h: 46px;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  padding-bottom: env(safe-area-inset-bottom);
+  background: var(--bay);
+}
+#channel-view[hidden] { display: none; }
+.chan-strip { display: flex; min-height: 0; }
+.chan-strip .bay { flex: none; overflow: hidden; }
+.chan-strip .master { display: none; }
+.chan-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px 4px;
+  background: var(--navbar);
+  border-right: 1px solid var(--outline);
+}
+.chan-rail button {
+  min-width: 52px;
+  height: 40px;
+  background: linear-gradient(var(--strip-top), var(--strip-bottom));
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--text-dim);
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.1em;
+}
+.chan-rail button[aria-current="page"] { background: var(--led-bg); color: var(--led); }
+.chan-main {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  padding: 6px 8px 8px;
+  gap: 6px;
+}
+.chan-head { display: flex; align-items: center; gap: 8px; min-height: 36px; }
+.chan-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font: 600 20px var(--font-label);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.chan-title .num { color: var(--text-dim); }
+.chan-title .name { overflow: hidden; text-overflow: ellipsis; }
+.eq-readout {
+  padding: 4px 10px;
+  background: var(--eq-bg);
+  border: 1px solid var(--outline);
+  border-radius: 4px;
+  color: var(--band, var(--text));
+  font: 600 17px var(--font-label);
+  letter-spacing: 0.04em;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
+.eq-readout:empty { display: none; }
+.chan-empty { margin: 24px 8px; color: var(--text-dim); font: 15px var(--font-body); }
+.eq-graph {
+  flex: 1;
+  min-height: 120px;
+  position: relative;
+  background: var(--bay);
+}
+.eq-graph[hidden], .eq-controls[hidden] { display: none; }
+.eq-graph canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none; /* a drag here moves a band, never the page */
+}
+.eq-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.eq-bands { display: flex; gap: 4px; }
+.chan-head button, .eq-controls button {
+  height: 40px;
+  min-width: 52px;
+  padding: 0 12px;
+  background: linear-gradient(var(--strip-top), var(--strip-bottom));
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--text-dim);
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.chan-head button[hidden], .eq-controls button[hidden] { display: none; }
+.chan-head button:disabled, .eq-controls button:disabled { opacity: 0.45; cursor: default; }
+.chan-head button.pending, .eq-controls button.pending { outline: 2px dashed var(--warn); outline-offset: -3px; }
+.eq-bands button { border-bottom: 3px solid var(--band); }
+.eq-bands button[aria-pressed="true"] { background: var(--band); color: #0d0f10; border-color: var(--band); }
+.eq-in[aria-pressed="true"], .band-in[aria-pressed="true"] { background: var(--meter-green); color: #0c1a0e; border-color: #2c5a33; }
+.eq-analog[aria-pressed="true"], .band-shelf[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+.q-slider {
+  flex: 1;
+  min-width: 140px;
+  height: 40px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 18px 0 8px;
+  touch-action: none;
+  cursor: ew-resize;
+  --pos: 0;
+}
+.q-slider.none { visibility: hidden; }
+.q-label { color: var(--text-dim); font: 600 15px var(--font-label); letter-spacing: 0.08em; }
+.q-track {
+  flex: 1;
+  position: relative;
+  height: 6px;
+  background: var(--slot);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+}
+.q-thumb {
+  position: absolute;
+  top: -12px;
+  left: calc(var(--pos) * 100% - 11px);
+  width: 22px;
+  height: 28px;
+  border-radius: 4px;
+  border: 1px solid #0a0a0a;
+  background: linear-gradient(#8e9499, #4b5055 45%, #6b7075 55%, #33373b);
+  box-shadow: inset 0 0 0 2px var(--band, transparent), 0 2px 5px rgba(0, 0, 0, 0.55);
+}
+.q-slider.held .q-thumb { border-color: var(--led); }
+@media (max-width: 700px) {
+  #channel-view { --strip-w: 86px; --cap-h: 40px; }
+  .chan-rail { display: none; }
+  .chan-head { flex-wrap: wrap; }
+  .chan-title { font-size: 17px; }
+  .chan-head button, .eq-controls button { padding: 0 8px; min-width: 44px; }
+}
 
 /* A console that cannot be changed yet: controls show, but do not move. */
 /* A strip the server will not change: shown, but not offered. */

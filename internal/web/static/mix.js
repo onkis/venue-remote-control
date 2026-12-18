@@ -52,7 +52,10 @@ const sendPart = { fader: "level", mute: "on", solo: "pre" };
 const partParam = { level: "fader", on: "mute", pre: "solo" };
 
 export class MixView {
-  constructor(root, store, levels) {
+  // only, if given, limits the bay to the one strip it returns ("" for
+  // none), whatever the page: the CHANNEL view's strip (spec 42).
+  constructor(root, store, levels, { only = null } = {}) {
+    this.only = only;
     this.root = root;
     this.bay = root.querySelector(".bay");
     this.picker = root.querySelector(".aux-picker");
@@ -200,8 +203,9 @@ export class MixView {
   rebuild() {
     const have = this.store.ids().filter((id) => id.endsWith(".fader")).map((id) => stripOf(id)[0]);
     // AUX SENDS shows the input channels, whatever page the console is on.
-    const shown = this.aux ? ["in"] : pageKinds[this.page];
-    const full = sortStrips(have).filter((id) => !shown || shown.includes(id.split(".")[0]));
+    const shown = this.only ? null : this.aux ? ["in"] : pageKinds[this.page];
+    const one = this.only?.();
+    const full = sortStrips(have).filter((id) => (this.only ? id === one : !shown || shown.includes(id.split(".")[0])));
     // The USER bank shows its strips alone; the drawer still lists
     // every bank of the page.
     const user = this.userOn();
@@ -315,6 +319,11 @@ export class MixView {
     parts.num = el("span", "num", tag);
     parts.name = el("span", "name");
     scribble.append(parts.num, parts.name);
+    // Tapping an input channel's name opens it in the CHANNEL view.
+    if (kind === "in" && !this.only) {
+      scribble.classList.add("tap");
+      scribble.onclick = () => this.onscribble?.(strip);
+    }
     root.append(scribble);
     return parts;
   }

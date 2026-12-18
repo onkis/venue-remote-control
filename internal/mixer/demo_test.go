@@ -332,13 +332,17 @@ func TestDemoShowContents(t *testing.T) {
 		t.Error("a demo should never be stale")
 	}
 	count := map[string]int{}
-	sends := 0
+	sends, eqs := 0, 0
 	for id, c := range st.Controls {
 		if _, _, _, ok := ParseSend(id); ok {
 			sends++
 			continue
 		}
-		if id == SnapshotCurrent {
+		if id == SnapshotCurrent || id == SelectedControl {
+			continue
+		}
+		if _, _, _, _, ok := ParseEQ(id); ok {
+			eqs++
 			continue
 		}
 		g, _, p, err := ParseID(id)
@@ -351,6 +355,9 @@ func TestDemoShowContents(t *testing.T) {
 				t.Errorf("%s is empty", id)
 			}
 		}
+	}
+	if eqs != 38*22 {
+		t.Errorf("%d EQ controls, want 22 for each of 38 channels", eqs)
 	}
 	if sends != 38*Auxes*3 {
 		t.Errorf("%d send controls, want level, on and pre for 38 channels and %d auxes", sends, Auxes)

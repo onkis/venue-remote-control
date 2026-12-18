@@ -91,6 +91,11 @@ Build in order. Each spec is small and stands alone.
 | 39 | [Recall the next and previous snapshot](39-snapshot-step.md) | Crawl | built; timed on the console 16 Dec 2026 (188 ms p50 from the Inputs page); not yet used from the browser on the console |
 | 40 | [USER bank in the MIX view](40-user-bank.md) | Crawl | built; tested in the demo 16 Dec 2026; iPad and console not yet checked |
 | 41 | [Container image for TrueNAS SCALE](41-container.md) | Crawl | built; run in demo mode on the Mac 16 Dec 2026; not pushed, not yet on TrueNAS |
+| 42 | [Selected channel](42-selected-channel.md) | Run | built; demo and recorded screens 18 Dec 2026; not yet run on the console |
+| 43 | [Field reader](43-field-reader.md) | Run | built from captures of 18 Dec 2026; not yet run live on the console |
+| 44 | [EQ state](44-eq-state.md) | Run | built; console reading tested on a captured frame 18 Dec 2026; not yet run live |
+| 45 | [EQ view](45-eq-view.md) | Run | built; works in the demo 18 Dec 2026; iPad and console not yet checked |
+| 46 | [EQ writes on the console](46-eq-writes.md) | Run | built; `write-test --eq` passed on the console 18 Dec 2026 (channel 25); limits and the iPad not yet checked |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

@@ -115,6 +115,10 @@ type Panel struct {
 	Fader PanelFader `json:"fader"`
 	// Sends is the Aux Sends block of an input channel's panel.
 	Sends Sends `json:"sends"`
+	// EQ is the EQ block, and HPF the high-pass filter, of an input
+	// channel's panel.
+	EQ  EQLayout  `json:"eq"`
+	HPF HPFLayout `json:"hpf"`
 }
 
 // PanelFader locates the selected channel's large fader.

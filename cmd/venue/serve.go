@@ -61,6 +61,7 @@ func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, s
 	// Without a name font names stay unread; everything else works.
 	nameFont, _ := assets.NameFont(cfg.Version)
 	valueFont, _ := assets.ValueFont(cfg.Version)
+	fieldFont, _ := assets.FieldFont(cfg.Version)
 	// One line per change made to the console, and a screenshot of any
 	// that failed. The file stays open for the life of the process.
 	logFile, err := os.OpenFile("var/actions.jsonl", os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -69,7 +70,11 @@ func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, s
 	}
 	opt := mixer.Options{Log: screen.NewActionLog(logFile, "var/shots"), TypeFaders: typeFaders, HoldFaders: holdFaders, MiniFaders: miniFaders,
 		NameFont: nameFont, NameCache: "var/names.json", NoNameSweep: noNameSweep,
-		ValueFont: valueFont, SendCache: "var/sends.json"}
+		ValueFont: valueFont, SendCache: "var/sends.json", FieldFont: fieldFont}
+	if f := cmd.Flags().Lookup("field-rest"); f != nil && f.Changed {
+		rest, _ := cmd.Flags().GetDuration("field-rest")
+		opt.FieldRest = &rest
+	}
 	for _, f := range with {
 		f(&opt)
 	}

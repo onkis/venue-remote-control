@@ -28,15 +28,16 @@ var (
 // writeTimes are how long a write waits for the screen. The defaults
 // are several times what spike 20 measured.
 type writeTimes struct {
-	cell     time.Duration // a mute or solo cell to change after a click (measured 50–130 ms)
-	gripIdle time.Duration // a held fader with no new value before it is let go
-	drag     time.Duration // the large fader to show where a drag left it
-	dragHold time.Duration // between the pointer events of a drag
-	boxRest  time.Duration // the pointer to rest on the fader box before the click
-	boxOpen  time.Duration // the fader box to open after a click
-	fader    time.Duration // the fader to move after Enter (measured about 300 ms from the click)
-	settle   time.Duration // the band to match its page
-	attempts int
+	cell      time.Duration // a mute or solo cell to change after a click (measured 50–130 ms)
+	gripIdle  time.Duration // a held fader with no new value before it is let go
+	drag      time.Duration // the large fader to show where a drag left it
+	dragHold  time.Duration // between the pointer events of a drag
+	boxRest   time.Duration // the pointer to rest on the fader box before the click
+	boxOpen   time.Duration // the fader box to open after a click
+	fieldRest time.Duration // the pointer to rest on an EQ number field before the click (none is needed)
+	fader     time.Duration // the fader to move after Enter (measured about 300 ms from the click)
+	settle    time.Duration // the band to match its page
+	attempts  int
 }
 
 var defaultWriteTimes = writeTimes{gripIdle: 400 * time.Millisecond, drag: 600 * time.Millisecond, dragHold: 5 * time.Millisecond, boxRest: 400 * time.Millisecond, cell: 700 * time.Millisecond, boxOpen: 700 * time.Millisecond, fader: 1200 * time.Millisecond, settle: 3 * time.Second, attempts: 3}
@@ -75,6 +76,12 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		} else {
 			run = func(t *Turn) (string, error) { return l.setSendSwitch(t, id, loc, ch, aux, part, v.(bool)) }
 		}
+	} else if ch, section, band, param, ok := ParseEQ(id); ok {
+		loc, ok := l.where[StripID("in", ch)]
+		if !ok {
+			return fmt.Errorf("%s: this console layout has no such channel: %w", id, ErrNoWrites)
+		}
+		run = func(t *Turn) (string, error) { return l.setEQ(t, id, loc, ch, section, band, param, v) }
 	} else {
 		group, num, param, err := ParseID(id)
 		if err != nil {

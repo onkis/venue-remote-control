@@ -2,6 +2,8 @@
 
 **Phase:** Run. **Package:** `internal/mixer`, `internal/web`.
 
+**2026-12-18:** selecting a channel and its EQ are now specs 42–46, with Mike's decision that the view follows the console's selection. What is left here is the input section and the dynamics.
+
 ## Goal
 
 Tap a scribble strip to edit that channel: input section, 4-band EQ, compressor/limiter, expander/gate.

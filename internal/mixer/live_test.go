@@ -401,3 +401,40 @@ func TestFaderValue(t *testing.T) {
 		t.Errorf("minus infinity = %v", got)
 	}
 }
+
+func TestLivePublishesAndSetsTheSelectedStrip(t *testing.T) {
+	// inputs.png has channel 6 selected.
+	l, d := newLive(t, "inputs.png")
+	eventually(t, "the selection to be read", func() bool { return l.State().Controls[SelectedControl].Value == "in.6" })
+	if c := l.State().Controls[SelectedControl]; c.From != FromConsole {
+		t.Errorf("selected = %+v, want from the console", c)
+	}
+	// Selecting the strip already selected clicks nothing.
+	if err := l.Set(bg, SelectedControl, "in.6"); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+	for _, bad := range []any{"", "main", "in.0", "in.49", "in.6.fader", 6, nil} {
+		if err := l.Set(bg, SelectedControl, bad); err == nil {
+			t.Errorf("Set(%v) was accepted", bad)
+		}
+	}
+}
+
+func TestDemoSelectsAStrip(t *testing.T) {
+	d := newDemo(t, DemoOptions{})
+	if got := d.State().Controls[SelectedControl].Value; got != "in.1" {
+		t.Fatalf("selected at the start = %v, want in.1", got)
+	}
+	if err := d.Set(bg, SelectedControl, "in.12"); err != nil {
+		t.Fatal(err)
+	}
+	if got := d.State().Controls[SelectedControl].Value; got != "in.12" {
+		t.Errorf("selected = %v, want in.12", got)
+	}
+	if err := d.Set(bg, SelectedControl, "in.47"); err == nil {
+		t.Error("a strip the show does not have was selected")
+	}
+}
