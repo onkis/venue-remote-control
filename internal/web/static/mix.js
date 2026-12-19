@@ -3,6 +3,7 @@
 
 import { groupStrips, drawMeter, readColors } from "./meters.js";
 import { loadBank, saveBank, pick } from "./userbank.js";
+import { tintOf, textOn, onTint } from "./tint.js";
 import { MARKS, OFF, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, formatPan } from "./fader.js";
 
 const kindOrder = ["in", "fx", "aux", "pq", "matrix", "group", "vca"];
@@ -77,6 +78,24 @@ export class MixView {
     this.tick = this.tick.bind(this);
     new ResizeObserver(() => this.sizeMeters()).observe(root);
     document.fonts?.ready.then(() => (this.colors = readColors()));
+    onTint((id) => {
+      const parts = this.strips.get(id);
+      if (parts) this.applyTint(parts);
+    });
+  }
+
+  // applyTint gives a strip the colour the operator chose for it on
+  // this device, or takes it away (spec 47).
+  applyTint(parts) {
+    const c = tintOf(parts.strip);
+    parts.el.classList.toggle("tinted", !!c);
+    if (c) {
+      parts.el.style.setProperty("--tint", c);
+      parts.el.style.setProperty("--tint-text", textOn(c));
+    } else {
+      parts.el.style.removeProperty("--tint");
+      parts.el.style.removeProperty("--tint-text");
+    }
   }
 
   setFine(on) {
@@ -243,6 +262,7 @@ export class MixView {
       parts.mute.textContent = send ? "ON" : "MUTE";
       parts.solo.textContent = send ? "PRE" : "SOLO";
       for (const p of ["fader", "mute", "solo", "pan", "name"]) this.render(parts, p);
+      this.applyTint(parts);
     }
     this.sizeMeters();
     this.renderPicker();

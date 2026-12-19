@@ -1,10 +1,12 @@
-// The CHANNEL view (specs 42 and 45): the strip selected on the console,
-// with its fader beside a graph of its EQ.
+// The CHANNEL view (specs 42, 45 and 47): the strip selected on the
+// console, with its fader beside its sections: INPUT (for now the
+// strip's colour) and a graph of its EQ.
 //
 // There is one selected channel, the console's: the view shows whatever
 // "console.selected" names, whoever selected it.
 
 import { MixView } from "./mix.js";
+import { PALETTE, tintOf, pickTint, onTint } from "./tint.js";
 import { BANDS, GAIN_MAX, HPF_MAX, freqToX, xToFreq, gainToY, dragFreq, dragGain, dragQ, qToPos, curveDb, bandDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 const doubleTapMs = 320;
@@ -34,6 +36,7 @@ export class ChannelView {
     this.store = store;
     this.fine = false;
     this.band = "lomid"; // the band the controls under the graph are for
+    this.section = "eq"; // the section shown: "input" or "eq"
     this.drags = new Map(); // pointer id -> the handle it is moving
     this.lastTap = { time: 0, band: "", x: 0, y: 0 };
     this.dirty = true;
@@ -50,9 +53,13 @@ export class ChannelView {
     // The channel's sections. Others appear when they are built.
     const rail = el("nav", "chan-rail");
     rail.setAttribute("aria-label", "Channel sections");
-    const eqTab = button("", "EQ");
-    eqTab.setAttribute("aria-current", "page");
-    rail.append(eqTab);
+    this.tabs = new Map();
+    for (const [key, label] of [["input", "INPUT"], ["eq", "EQ"]]) {
+      const t = button("", label);
+      t.onclick = () => this.showSection(key);
+      this.tabs.set(key, t);
+      rail.append(t);
+    }
 
     const main = el("div", "chan-main");
     const head = el("header", "chan-head");
@@ -95,7 +102,28 @@ export class ChannelView {
     this.q.append(el("span", "q-label", "Q"), track);
     this.controls.append(bands, this.bandIn, this.shelf, this.q);
 
-    main.append(head, this.empty, this.graph, this.controls);
+    // INPUT: the strip's colour, kept on this device (spec 47).
+    this.input = el("div", "chan-input");
+    const colorHead = el("h3", "", "COLOR");
+    this.swatches = el("div", "swatches");
+    this.swatches.setAttribute("role", "radiogroup");
+    this.swatches.setAttribute("aria-label", "Channel color");
+    for (const c of PALETTE) {
+      const b = button("swatch", "", c);
+      b.setAttribute("role", "radio");
+      b.setAttribute("aria-label", c);
+      b.dataset.color = c;
+      b.style.setProperty("--swatch", c);
+      b.onclick = () => this.channel() && pickTint(this.channel(), c);
+      this.swatches.append(b);
+    }
+    this.noTint = button("no-tint", "NONE", "No color");
+    this.noTint.onclick = () => this.channel() && pickTint(this.channel(), null);
+    const note = el("p", "chan-note", "The color is kept in this browser only; the console does not show it.");
+    this.input.append(colorHead, this.swatches, this.noTint, note);
+    onTint(() => (this.dirty = true));
+
+    main.append(head, this.empty, this.graph, this.controls, this.input);
     root.append(strip, rail, main);
 
     this.toggle(this.eqIn, () => this.id("eq.on"));
@@ -122,6 +150,12 @@ export class ChannelView {
 
   spec() {
     return BANDS.find((b) => b.key === this.band);
+  }
+
+  showSection(key) {
+    if (this.section === key) return;
+    this.section = key;
+    this.dirty = true;
   }
 
   setFine(on) {
@@ -234,13 +268,27 @@ export class ChannelView {
     let why = "";
     if (!ch) why = sel ? "The strip selected on the console is not an input channel." : "No channel is selected. Tap a channel's name in MIX, or select an input channel on the console.";
     else if (!bands.length) why = "The console has not shown this channel's EQ yet.";
+    const eqShown = this.section === "eq";
+    for (const [key, t] of this.tabs) {
+      if (key === this.section) t.setAttribute("aria-current", "page");
+      else t.removeAttribute("aria-current");
+    }
+    const tint = ch ? tintOf(ch) : "";
+    this.title.classList.toggle("tinted", !!tint);
+    if (tint) this.title.style.setProperty("--tint", tint);
+    this.input.hidden = !ch || eqShown;
+    if (ch && !eqShown) {
+      why = "";
+      for (const b of this.swatches.children) b.setAttribute("aria-checked", String(b.dataset.color === tint));
+      this.noTint.setAttribute("aria-pressed", String(!tint));
+    }
     this.empty.textContent = why;
     this.empty.hidden = !why;
-    this.graph.hidden = !ch;
-    this.controls.hidden = !ch;
-    this.eqIn.hidden = !ch;
-    this.analog.hidden = !ch;
-    if (!ch) {
+    this.graph.hidden = !ch || !eqShown;
+    this.controls.hidden = !ch || !eqShown;
+    this.eqIn.hidden = !ch || !eqShown;
+    this.analog.hidden = !ch || !eqShown;
+    if (!ch || !eqShown) {
       this.readout.textContent = "";
       return;
     }

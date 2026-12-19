@@ -477,6 +477,19 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 #mix-view.sends .bay .strip .solo[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
 .strip .db.unconfirmed { font-style: italic; opacity: 0.6; }
 
+/* A strip the operator gave a colour (spec 47): a wash over the strip,
+   and the colour itself on the scribble and the fader cap's line. In
+   AUX SENDS the tint lies over the sends' own wash. */
+.strip.tinted {
+  --accent: var(--tint);
+  background-image: linear-gradient(color-mix(in srgb, var(--tint) 20%, transparent), color-mix(in srgb, var(--tint) 8%, transparent)), linear-gradient(var(--strip-top), var(--strip-bottom));
+}
+#mix-view.sends .bay .strip.tinted {
+  --accent: var(--tint);
+  background-image: linear-gradient(color-mix(in srgb, var(--tint) 20%, transparent), color-mix(in srgb, var(--tint) 8%, transparent)), linear-gradient(rgba(146, 93, 184, 0.08), rgba(146, 93, 184, 0.08)), linear-gradient(var(--strip-top), var(--strip-bottom));
+}
+.strip.tinted .scribble { color: var(--tint-text, #0d0f10); }
+
 .bay {
   flex: 1;
   min-width: 0;
@@ -746,6 +759,45 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
   overflow: hidden;
 }
 .chan-title .num { color: var(--text-dim); }
+.chan-title.tinted::before {
+  content: "";
+  align-self: stretch;
+  width: 6px;
+  border-radius: 2px;
+  background: var(--tint);
+}
+.chan-input[hidden] { display: none; }
+.chan-input { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 4px 0; overflow-y: auto; }
+.chan-input h3 { margin: 0; color: var(--text-dim); font: 600 15px var(--font-label); letter-spacing: 0.1em; }
+.swatches {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(40px, 56px));
+  gap: 4px;
+}
+.swatch {
+  height: 40px;
+  padding: 0;
+  background: var(--swatch);
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.swatch[aria-checked="true"] { outline: 3px solid var(--led); outline-offset: 1px; }
+.no-tint {
+  height: 40px;
+  padding: 0 16px;
+  background: linear-gradient(var(--strip-top), var(--strip-bottom));
+  border: 1px solid var(--outline);
+  border-radius: 3px;
+  color: var(--text-dim);
+  font: 600 15px var(--font-label);
+  letter-spacing: 0.08em;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.no-tint[aria-pressed="true"] { background: var(--led-bg); color: var(--led); }
+.chan-note { margin: 0; color: var(--text-dim); font: 12px var(--font-body); }
 .chan-title .name { overflow: hidden; text-overflow: ellipsis; }
 .eq-readout {
   padding: 4px 10px;
@@ -833,8 +885,15 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 }
 .q-slider.held .q-thumb { border-color: var(--led); }
 @media (max-width: 700px) {
-  #channel-view { --strip-w: 86px; --cap-h: 40px; }
-  .chan-rail { display: none; }
+  #channel-view { --strip-w: 86px; --cap-h: 40px; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  /* The rail becomes a row of section buttons over the section. */
+  .chan-strip { grid-row: 1 / 3; }
+  .chan-rail { flex-direction: row; padding: 4px 8px; border-right: none; border-bottom: 1px solid var(--outline); }
+  /* Twelve narrower columns keep each hue in its column. */
+  .chan-input { align-items: stretch; }
+  .swatches { grid-template-columns: repeat(12, minmax(24px, 1fr)); gap: 3px; }
+  .swatch { height: 36px; }
+  .no-tint { align-self: flex-start; }
   .chan-head { flex-wrap: wrap; }
   .chan-title { font-size: 17px; }
   .chan-head button, .eq-controls button { padding: 0 8px; min-width: 44px; }

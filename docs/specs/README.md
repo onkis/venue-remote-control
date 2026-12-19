@@ -96,6 +96,7 @@ Build in order. Each spec is small and stands alone.
 | 44 | [EQ state](44-eq-state.md) | Run | built; console reading tested on a captured frame 18 Dec 2026; not yet run live |
 | 45 | [EQ view](45-eq-view.md) | Run | built; works in the demo 18 Dec 2026; iPad and console not yet checked |
 | 46 | [EQ writes on the console](46-eq-writes.md) | Run | built; `write-test --eq` passed on the console 18 Dec 2026 (channel 25); limits and the iPad not yet checked |
+| 47 | [INPUT section and channel color](47-input-color.md) | Run | built; works in the demo 19 Dec 2026; iPad not yet checked |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 
@@ -116,6 +117,7 @@ Numbers 03–19 are not used, so the archived specs keep their numbers.
 - **Spec 20 gates the speed numbers** (2026-12-09).
 - **Snapshot PREV and NEXT recall on one tap**, with no arming tap, and the console goes back to the operator's page afterwards (2026-12-16, spec 39).
 - **The MIX view has a USER bank**: one per console page, saved on each device, following channel numbers, in MIX only (2026-12-16, spec 40).
+- **Channels can be given a color** from CHANNEL > INPUT: a Pro Tools-style swatch grid, kept on each device, following channel numbers, shown in MIX, AUX SENDS and CHANNEL (2026-12-19, spec 47).
 
 ### Claude's calls
 
@@ -126,3 +128,4 @@ Mike can override these:
 - The UI is DOM and CSS for layout and controls, with `<canvas>` for meters and curves.
 - Read-only features (meters) ship before writes.
 - Fader writes use whichever method spec 20 shows is accurate: drag, or select the channel and type the value.
+- Channel colors are for input channels only for now; INPUT has no placeholder controls; CHANNEL still opens on EQ (spec 47).

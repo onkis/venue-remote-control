@@ -8,6 +8,7 @@ import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, f
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
 import { loadBank, saveBank, pick, toggle } from "./userbank.js";
+import { PALETTE, hslHex, textOn, loadTints, saveTints, setTint } from "./tint.js";
 import { freqToX, xToFreq, gainToY, yToGain, roundFreq, dragFreq, dragGain, dragQ, qToPos, posToQ, bandDb, curveDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 function eq(got, want, what) {
@@ -464,6 +465,39 @@ tests.push(
     const b = { type: "bell", freq: 1000, gain: -2, q: 1 };
     near(curveDb([a, b], 1000), 4, 1e-6, "two bands at one frequency");
     eq(curveDb([], 1000), 0, "no bands");
+  }],
+  ["tint palette: 48 different colours", () => {
+    eq(PALETTE.length, 48, "size");
+    eq(new Set(PALETTE).size, 48, "unique");
+    for (const c of PALETTE) ok(/^#[0-9a-f]{6}$/.test(c), `bad colour ${c}`);
+    eq(hslHex(0, 1, 0.5), "#ff0000", "red");
+    eq(hslHex(120, 1, 0.5), "#00ff00", "green");
+    eq(hslHex(240, 1, 0.5), "#0000ff", "blue");
+  }],
+  ["tint text: dark on light, light on dark", () => {
+    eq(textOn("#ffffff"), "#0d0f10", "white");
+    eq(textOn("#202020"), "#f2f4f5", "dark grey");
+  }],
+  ["tints: kept, damaged and refused", () => {
+    const data = new Map();
+    const storage = { getItem: (k) => data.get(k) ?? null, setItem: (k, v) => data.set(k, v) };
+    eq(loadTints(storage), {}, "empty");
+    let m = setTint({}, "in.5", "#c9782e");
+    m = setTint(m, "in.9", "#123456");
+    saveTints(m, storage);
+    eq(loadTints(storage), { "in.5": "#c9782e", "in.9": "#123456" }, "round trip");
+    eq(setTint(m, "in.5", null), { "in.9": "#123456" }, "none removes");
+    eq(setTint({}, "in.1", "red"), {}, "not a colour");
+    data.set("tints", "{not json");
+    eq(loadTints(storage), {}, "bad JSON");
+    data.set("tints", JSON.stringify({ "in.1": "#abcdef", "in.2": 7, "in.3": "blue" }));
+    eq(loadTints(storage), { "in.1": "#abcdef" }, "bad entries dropped");
+    data.set("tints", "[1,2]");
+    eq(loadTints(storage), {}, "an array");
+    const refuse = { getItem: () => { throw new Error("no"); }, setItem: () => { throw new Error("full"); } };
+    eq(loadTints(refuse), {}, "refused read");
+    saveTints({ "in.1": "#abcdef" }, refuse); // must not throw
+    eq(loadTints(null), {}, "no storage");
   }],
 );
 
