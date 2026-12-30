@@ -862,6 +862,10 @@ body.drawer-open #drawer { margin-left: 0; visibility: visible; }
 .dyn-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .dyn-in[aria-pressed="true"], .dyn-filter-in[aria-pressed="true"], .dyn-key[aria-pressed="true"] { background: var(--meter-green); color: #0c1a0e; border-color: #2c5a33; }
 .dyn-key-tab { border-style: dashed !important; }
+.in-levels { flex-wrap: wrap; align-items: center; }
+.in-level { min-width: 52px; }
+.in-level[aria-pressed="true"] { background: var(--meter-green); color: #0c1a0e; border-color: #2c5a33; }
+.in-level-now { margin-left: auto; }
 .dyn-mode { padding: 4px 10px; border: 1px solid var(--outline); border-radius: 3px; color: var(--text-dim); font: 600 15px var(--font-label); letter-spacing: 0.12em; }
 .dyn-mode.on { border-color: var(--accent-in); color: var(--accent-in); }
 .dyn-sc-label { margin-left: auto; color: var(--text-dim); font: 600 13px var(--font-label); letter-spacing: 0.12em; }

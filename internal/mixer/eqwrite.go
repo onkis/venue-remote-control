@@ -112,6 +112,9 @@ func (l *Live) panelReading(ch int, img *image.RGBA) map[string]any {
 	if panel.Input.Present() {
 		maps.Copy(got, inputControls(ch, panel.Input.Read(img, l.fieldFont)))
 	}
+	if l.readsDirect() {
+		got[InputID(ch, "direct", "read")] = false // a one-shot (spec 51)
+	}
 	if d := panel.Dyn; d.Present() {
 		maps.Copy(got, dynControls(ch, d.Comp.Read(img, l.fieldFont), d.Gate.Read(img, l.fieldFont), d.CompKey.Read(img, l.fieldFont), d.GateKey.Read(img, l.fieldFont)))
 	}
@@ -250,14 +253,47 @@ type panelField struct {
 // channel's panel, once the field is seen open on that channel, and
 // reads it back.
 func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelField, want float64) (string, error) {
-	panel := l.layout.Panel
-	param := f.what
 	stripID := StripID("in", ch)
 	bandLayout := l.layout.Bands[loc.page]
-	read := func(img *image.RGBA) (float64, bool) {
-		v, ok := l.panelReading(ch, img)[id].(float64)
-		return v, ok
-	}
+	return l.typeNumber(t, id, f, want, fieldTarget{
+		look: func() (map[string]any, *image.RGBA, error) {
+			cur, img, err := l.eqPanel(t, loc, stripID, ch)
+			l.tr.step("panel")
+			return cur, img, err
+		},
+		rect:    f.rect,
+		anyOpen: l.eqOpenField,
+		read: func(img *image.RGBA) (float64, bool) {
+			v, ok := l.panelReading(ch, img)[id].(float64)
+			return v, ok
+		},
+		still: func(img *image.RGBA) bool { return bandLayout.IsSelected(img, loc.n) },
+		park:  l.layout.Panel.EQ.Park(),
+	})
+}
+
+// fieldTarget is where typeNumber finds a number field and its reading.
+type fieldTarget struct {
+	// look returns a fresh reading by control id, once it can be trusted
+	// to show the right channel.
+	look func() (map[string]any, *image.RGBA, error)
+	// rect is the field, given that reading.
+	rect func(cur map[string]any) image.Rectangle
+	// anyOpen reports whether some number field is open for typing.
+	anyOpen func(img *image.RGBA) bool
+	// read is the field's value in a frame that may be fresh only near it.
+	read func(img *image.RGBA) (float64, bool)
+	// still reports, once the field is open, that the screen still shows
+	// the right channel.
+	still func(img *image.RGBA) bool
+	// park is where the pointer rests clear of every field.
+	park image.Point
+}
+
+// typeNumber types want into the number field of control id, once the
+// field is seen open on the right channel, and reads it back.
+func (l *Live) typeNumber(t *Turn, id string, f panelField, want float64, tg fieldTarget) (string, error) {
+	param := f.what
 	closeField := func() error {
 		t.fresh = false
 		return t.Screen().Key("close the field", vnc.KeyEscape)
@@ -265,12 +301,11 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 	reached := ""
 	parked := false
 	for attempt := 0; attempt < l.times.attempts; attempt++ {
-		cur, img, err := l.eqPanel(t, loc, stripID, ch)
+		cur, img, err := tg.look()
 		if err != nil {
 			return reached, err
 		}
-		l.tr.step("panel")
-		if l.eqOpenField(img) {
+		if tg.anyOpen(img) {
 			// Left open by someone; close it without entering anything.
 			if err := closeField(); err != nil {
 				return reached, err
@@ -278,12 +313,12 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 			continue
 		}
 		before, shown := cur[id].(float64)
-		field := f.rect(cur)
+		field := tg.rect(cur)
 		if !shown && !field.Empty() && !parked {
 			// The mouse pointer resting on the field hides its number:
 			// move it away and look again.
 			parked = true
-			t.Session().PointerMove(panel.EQ.Park())
+			t.Session().PointerMove(tg.park)
 			t.fresh = false
 			attempt--
 			continue
@@ -336,11 +371,11 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 		if !open {
 			// The pointer, resting on the field, would hide its number
 			// from the next reading.
-			t.Session().PointerMove(panel.EQ.Park())
+			t.Session().PointerMove(tg.park)
 			t.fresh = false
 			continue
 		}
-		if !bandLayout.IsSelected(img, loc.n) {
+		if !tg.still(img) {
 			// The selection moved under us. Close the field and start again.
 			if err := closeField(); err != nil {
 				return reached, err
@@ -354,7 +389,7 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 		if err := t.Screen().Key("enter the value", vnc.KeyEnter); err != nil {
 			return reached, err
 		}
-		t.Session().PointerMove(panel.EQ.Park())
+		t.Session().PointerMove(tg.park)
 		// The field closes and shows what the console made of it.
 		var got float64
 		var have, closed bool
@@ -363,7 +398,7 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 				return reached, err
 			}
 			closed = !strip.FieldOpen(img, field)
-			if got, have = read(img); closed && have && f.near(want, got) {
+			if got, have = tg.read(img); closed && have && f.near(want, got) {
 				l.tr.step("verify")
 				t.Set(id, got, FromClient)
 				return f.shown(got), nil

@@ -275,7 +275,7 @@ func TestEQText(t *testing.T) {
 
 func TestParseInput(t *testing.T) {
 	for _, id := range []string{"in.6.input.gain", "in.6.input.phantom", "in.6.input.pad", "in.6.input.phase", "in.6.delay.ms", "in.6.delay.on",
-		"in.6.direct.on", "in.6.direct.patch", "in.6.bus.lr", "in.6.bus.cmono", "in.6.bus.stereo", "in.6.bus.1", "in.48.bus.8"} {
+		"in.6.direct.on", "in.6.direct.patch", "in.6.direct.level", "in.6.direct.read", "in.6.bus.lr", "in.6.bus.cmono", "in.6.bus.stereo", "in.6.bus.1", "in.48.bus.8"} {
 		if _, _, _, ok := ParseInput(id); !ok {
 			t.Errorf("ParseInput(%q) was refused", id)
 		}
@@ -730,5 +730,106 @@ func TestDynSteps(t *testing.T) {
 		if got, err := CheckValue(id, c.in); err != nil || got != c.want {
 			t.Errorf("CheckValue(%s, %v) = %v, %v; want %v", id, c.in, got, err, c.want)
 		}
+	}
+}
+
+// Spec 51: the direct out level is set as a fader is; READ is a one-shot.
+func TestDirectLevel(t *testing.T) {
+	for _, c := range []struct {
+		in   any
+		want any
+	}{{-6.04, -6.0}, {12.0, 12.0}, {-95.0, FaderOff}, {FaderOff, FaderOff}} {
+		if v, err := CheckValue("in.6.direct.level", c.in); err != nil || v != c.want {
+			t.Errorf("level %v = %v, %v; want %v", c.in, v, err, c.want)
+		}
+	}
+	if _, err := CheckValue("in.6.direct.level", 12.5); err == nil {
+		t.Error("a level above +12 dB was accepted")
+	}
+	if _, err := CheckValue("in.6.direct.level", true); err == nil {
+		t.Error("a bool level was accepted")
+	}
+	d := NewDemo(DemoOptions{})
+	defer d.Close()
+	if v := d.State().Controls["in.6.direct.level"].Value; v != 0.0 {
+		t.Fatalf("the demo's level is %v", v)
+	}
+	if err := d.Set(bg, "in.6.direct.level", -10.0); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Set(bg, "in.6.direct.read", true); err != nil {
+		t.Fatal(err)
+	}
+	st := d.State().Controls
+	if st["in.6.direct.level"].Value != -10.0 || st["in.6.direct.read"].Value != false {
+		t.Errorf("after a set and a read: level %v, read %v", st["in.6.direct.level"].Value, st["in.6.direct.read"].Value)
+	}
+}
+
+// Spec 51: the level is set on the Patchbay page, and the console goes
+// back to the Inputs page.
+func TestSetDirectLevelHopsToThePatchbay(t *testing.T) {
+	l, d := eqWriter(t, "dyn/base.png", "patchbay/neg.png", "patchbay/field-open.png", "patchbay/max.png", "dyn/base.png")
+	d.AdvanceOnKey(vnc.KeyF1)
+	if c := control(l, "in.25.direct.read"); c.Value != false {
+		t.Fatalf("direct.read = %+v", c)
+	}
+	if err := l.Set(bg, "in.25.direct.level", 12.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	want := []screen.Action{
+		{Kind: "click", At: image.Pt(650, 28), Hold: vnc.HoldSlow},
+		{Kind: "click", At: image.Pt(118, 633), Hold: vnc.HoldFast},
+		{Kind: "type", Text: "12.0"},
+		{Kind: "key", Key: vnc.KeyEnter},
+		{Kind: "key", Key: vnc.KeyF1},
+	}
+	if len(a) != len(want) {
+		t.Fatalf("actions = %+v, want %+v", a, want)
+	}
+	if a[1].At.X == 138 { // successive field clicks alternate sides
+		want[1].At.X = 138
+	}
+	for i := range want {
+		if a[i] != want[i] {
+			t.Errorf("action %d = %+v, want %+v", i, a[i], want[i])
+		}
+	}
+	if c := control(l, "in.25.direct.level"); c.Value != 12.0 {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+// A Patchbay strip showing another channel is never typed into.
+func TestDirectLevelNeedsTheChannelsName(t *testing.T) {
+	old := patchbayWait
+	patchbayWait = 200 * time.Millisecond
+	t.Cleanup(func() { patchbayWait = old })
+	l, d := eqWriter(t, "dyn/base.png", "patchbay/st.png", "dyn/base.png")
+	d.AdvanceOnKey(vnc.KeyF1)
+	err := l.Set(bg, "in.25.direct.level", 12.0)
+	if err == nil || !strings.Contains(err.Error(), `"Ipod"`) {
+		t.Fatalf("err = %v", err)
+	}
+	for _, a := range did(d) {
+		if a.Kind == "type" || (a.Kind == "click" && a.At.Y > 100) {
+			t.Errorf("%+v on the wrong strip", a)
+		}
+	}
+}
+
+// READ fetches the level from the Patchbay page.
+func TestReadDirectLevel(t *testing.T) {
+	l, d := eqWriter(t, "dyn/base.png", "patchbay/min.png", "dyn/base.png")
+	d.AdvanceOnKey(vnc.KeyF1)
+	if err := l.Set(bg, "in.25.direct.read", true); err != nil {
+		t.Fatal(err)
+	}
+	if c := control(l, "in.25.direct.level"); c.Value != FaderOff || c.From != FromConsole {
+		t.Errorf("level = %+v", c)
+	}
+	if c := control(l, "in.25.direct.read"); c.Value != false {
+		t.Errorf("read = %+v", c)
 	}
 }

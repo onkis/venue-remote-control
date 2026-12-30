@@ -22,6 +22,8 @@ import (
 //	in.N.delay.on                  bool
 //	in.N.direct.on                 bool
 //	in.N.direct.patch              read-only: the output it is patched to, "S 24"
+//	in.N.direct.level              dB, as a fader (spec 51)
+//	in.N.direct.read               bool: a one-shot; true reads the level off the console, then it reads false
 //	in.N.bus.lr, in.N.bus.cmono    bool
 //	in.N.bus.1 … in.N.bus.8        bool: the groups
 //	in.N.bus.stereo                bool: STEREO PAN (the groups follow the pan)
@@ -80,7 +82,7 @@ func ParseInput(id string) (ch int, section, param string, ok bool) {
 	case "delay":
 		known = param == "ms" || param == "on"
 	case "direct":
-		known = param == "on" || param == "patch"
+		known = param == "on" || param == "patch" || param == "level" || param == "read"
 	case "bus":
 		if param == "lr" || param == "cmono" || param == "stereo" {
 			known = true
@@ -96,9 +98,13 @@ func ParseInput(id string) (ch int, section, param string, ok bool) {
 
 // checkInput checks a value for an input-section control, and rounds a
 // number as the console shows it.
-func checkInput(id, section, param string, value any) (any, error) {
+func checkInput(id string, ch int, section, param string, value any) (any, error) {
 	if param == "patch" || param == "source" || (section == "input" && param == "stereo") {
 		return nil, fmt.Errorf("%s: %w", id, ErrReadOnly)
+	}
+	if section == "direct" && param == "level" {
+		// As a fader: -inf to +12 dB (spec 51).
+		return CheckValue(StripID("in", ch)+".fader", value)
 	}
 	if !(param == "gain" || param == "ms" || param == "offset" || param == "width") {
 		b, ok := value.(bool)
@@ -156,6 +162,8 @@ func demoInput(ch int) map[string]any {
 		InputID(ch, "delay", "on"):     false,
 		InputID(ch, "direct", "on"):    ch <= 24,
 		InputID(ch, "direct", "patch"): "S " + strconv.Itoa(ch),
+		InputID(ch, "direct", "level"): 0.0,
+		InputID(ch, "direct", "read"):  false,
 		InputID(ch, "bus", "lr"):       ch < 33 || ch > 35,
 		InputID(ch, "bus", "cmono"):    false,
 		InputID(ch, "bus", "stereo"):   false,

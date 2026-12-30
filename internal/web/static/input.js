@@ -6,7 +6,7 @@
 // controls show but are disabled; the demo has them all.
 
 import { PALETTE, tintOf, pickTint, onTint } from "./tint.js";
-import { dragPan, formatPan } from "./fader.js";
+import { dragPan, formatPan, formatDb } from "./fader.js";
 import { Panel, clamp, dragByPos, el, button, card } from "./widgets.js";
 
 export { dragByPos };
@@ -57,6 +57,13 @@ export function formatWidth(w) {
   if (w === -100) return "RvrStr";
   return w > 0 ? "+" + w : String(w);
 }
+
+// formatLevel is the direct out level's readout: a fader's (spec 51).
+export const formatLevel = (db) => (db === undefined || db === null ? "" : formatDb(db) + " dB");
+// The direct out level's buttons, in dB (Mike, 2026-12-30), and their
+// labels: "0", "+3".
+export const DIRECT_LEVELS = [0, 3, 6, 9, 12];
+export const formatStep = (db) => (db > 0 ? "+" + db : String(db));
 
 // formatDelay shows the delay in feet, as the console does (a
 // console-wide setting), then in milliseconds.
@@ -118,14 +125,32 @@ export class InputPanel extends Panel {
     this.width = this.slider("WIDTH", () => this.id("input.width"), { toPos: widthToPos, fromPos: posToWidth, format: formatWidth, center: true, optional: true });
     pan.append(this.pan, this.width);
 
-    // DIRECT OUT: where it is patched, and its switch.
+    // DIRECT OUT: where it is patched, its switch and its level (spec 51).
     const direct = card("DIRECT OUT", "in-direct");
     const dorow = el("div", "in-row");
     this.patch = el("output", "in-patch");
     this.patch.title = "The output the direct out is patched to, set in the console's Patchbay";
     const doOn = this.toggle(button("in-on", "ON", "Switch the direct out on or off"), () => this.id("direct.on"));
     dorow.append(this.patch, doOn);
-    direct.append(dorow);
+    // LEVEL: one button per step. The console shows the level only on
+    // its Patchbay page, so a press there reads it as it sets it.
+    const lrow = el("div", "in-row in-levels");
+    lrow.setAttribute("role", "group");
+    lrow.setAttribute("aria-label", "Direct out level");
+    lrow.append(el("span", "in-label", "LEVEL"));
+    this.levels = DIRECT_LEVELS.map((db) => {
+      const b = button("in-level", formatStep(db), `Set the direct out level to ${formatLevel(db)}`);
+      b.dataset.db = String(db);
+      b.onclick = () => {
+        const id = this.id("direct.level");
+        if (id) store.tap(id, db, { unread: true });
+      };
+      lrow.append(b);
+      return b;
+    });
+    this.levelNow = el("output", "in-value in-level-now");
+    lrow.append(this.levelNow);
+    direct.append(dorow, lrow);
 
     // BUS ASSIGN: main L-R and C/MONO, the eight groups, STEREO PAN.
     const bus = card("BUS ASSIGN", "in-bus");
@@ -188,6 +213,20 @@ export class InputPanel extends Panel {
     this.patch.title = patch
       ? "The output the direct out is patched to, set in the console's Patchbay"
       : ch && store.has(this.id("direct.patch")) ? "Not patched: patch it in the console's Patchbay" : "Not read from the console: see its Patchbay";
+    // The level buttons work once the console is known to have them:
+    // the demo has the level, the console has READ until it is read.
+    const levelID = ch ? this.id("direct.level") : "";
+    const hasLevel = !!levelID && store.has(levelID);
+    const usable = hasLevel ? store.canWrite(levelID) : !!levelID && store.has(this.id("direct.read")) && store.canSend(levelID);
+    const level = hasLevel ? store.value(levelID) : undefined;
+    for (const b of this.levels) {
+      b.disabled = !usable;
+      b.setAttribute("aria-pressed", String(level === Number(b.dataset.db)));
+      b.classList.toggle("pending", !!levelID && store.pending(levelID) && store.value(levelID) === Number(b.dataset.db));
+    }
+    // The level as read, when it is not one of the buttons' (or unread).
+    this.levelNow.textContent = !ch ? "" : !hasLevel ? "—" : DIRECT_LEVELS.includes(level) ? "" : formatLevel(level);
+    this.levelNow.title = hasLevel ? "The direct out level the console shows" : "Not read yet: a button reads it as it sets it";
     this.groupNames.forEach((n, i) => {
       const name = store.value(`group.${i + 1}.name`);
       n.textContent = typeof name === "string" ? name : "";

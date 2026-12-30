@@ -87,7 +87,11 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		if !ok {
 			return fmt.Errorf("%s: this console layout has no such channel: %w", id, ErrNoWrites)
 		}
-		run = func(t *Turn) (string, error) { return l.setInput(t, id, loc, ch, section, param, v) }
+		if section == "direct" && (param == "level" || param == "read") {
+			run = func(t *Turn) (string, error) { return l.setDirect(t, id, loc, ch, param, v) }
+		} else {
+			run = func(t *Turn) (string, error) { return l.setInput(t, id, loc, ch, section, param, v) }
+		}
 	} else if ch, section, band, param, ok := ParseEQ(id); ok {
 		loc, ok := l.where[StripID("in", ch)]
 		if !ok {

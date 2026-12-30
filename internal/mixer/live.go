@@ -49,6 +49,8 @@ type Live struct {
 	fieldFont *text.Font
 	eq        eqReader
 	fieldSide bool // which of two spots the next click on a number field uses
+	// patchbaySeen is the Patchbay strip as last read (readPatchbay).
+	patchbaySeen string
 	// tr times the write now running, or is nil. Owner goroutine only.
 	tr *Trace
 	// holdFaders: see Options.HoldFaders. grip is the fader the mouse
@@ -308,6 +310,9 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 	l.readSnapshot(t, img) // the status bar is on every page
 	if page == PageSnapshots {
 		l.snapshotsOnMain = l.layout.Snapshots.MainShowing(img)
+	}
+	if page == PagePatchbay {
+		l.readPatchbay(t, img) // the direct out level shows only there
 	}
 	slots := l.bands[page]
 	if slots == nil {

@@ -284,8 +284,10 @@ func (d *Demo) writer() {
 			}
 		}
 		d.set(w.id, w.value, FromClient)
-		if ch, _, param, ok := ParseInput(w.id); ok && param == "guess" && w.value == true {
+		if ch, section, param, ok := ParseInput(w.id); ok && param == "guess" && w.value == true {
 			d.gainGuess(ch)
+		} else if ok && section == "direct" && param == "read" {
+			d.set(w.id, false, FromConsole) // the level is always known here
 		}
 		w.done <- nil
 	}

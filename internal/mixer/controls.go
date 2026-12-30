@@ -214,8 +214,8 @@ func CheckValue(id string, value any) (any, error) {
 	if _, proc, param, ok := ParseDyn(id); ok {
 		return checkDyn(id, proc, param, value)
 	}
-	if _, section, param, ok := ParseInput(id); ok {
-		return checkInput(id, section, param, value)
+	if ch, section, param, ok := ParseInput(id); ok {
+		return checkInput(id, ch, section, param, value)
 	}
 	_, _, param, ok := ParseSend(id)
 	switch {

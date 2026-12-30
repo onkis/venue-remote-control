@@ -100,6 +100,7 @@ Build in order. Each spec is small and stands alone.
 | 48 | [INPUT section](48-input-section.md) | Run | read and written on the console 30 Dec 2026 (mono ch 25: all 11 sets); 48V, GUESS and a stereo channel not yet run live; source, patch and width not read |
 | 49 | [COMP (Comp/Lim)](49-comp.md) | Run | built 30 Dec 2026: browser, demo and console (write-test --comp passes); LISTEN left out |
 | 50 | [GATE (Exp/Gate)](50-gate.md) | Run | built 30 Dec 2026 with 49 (write-test --gate passes); key source not read |
+| 51 | [Direct out LEVEL](51-direct-level.md) | Run | built 30 Dec 2026: browser, demo and console (a hop to the Patchbay page, about 1 s a set) |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

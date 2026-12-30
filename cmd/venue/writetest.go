@@ -368,6 +368,13 @@ func inputTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channe
 			}
 			return -35.0
 		}},
+		// On the Patchbay page: each set is a hop there and back (spec 51).
+		{id("direct", "level"), func(start any) any {
+			if start == -10.0 {
+				return -4.5
+			}
+			return -10.0
+		}},
 	}
 	st := live.State()
 	if stereo {
@@ -396,6 +403,15 @@ func inputTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channe
 			}
 		}
 		changes = kept
+	}
+	for _, c := range changes {
+		if c.id == id("direct", "level") {
+			// Read only on the Patchbay page: fetch it.
+			if err := live.Set(ctx, id("direct", "read"), true); err != nil {
+				return fmt.Errorf("reading the direct out level: %w", err)
+			}
+			st = live.State()
+		}
 	}
 	start := map[string]any{}
 	fmt.Fprintf(out, "channel %d (stereo %v) starts with:\n", channel, stereo)

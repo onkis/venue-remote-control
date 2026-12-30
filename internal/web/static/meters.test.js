@@ -8,7 +8,7 @@ import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, f
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
 import { loadBank, saveBank, pick, toggle } from "./userbank.js";
-import { LINE_GAIN, gainToPos, posToGain, delayToPos, posToDelay, dragByPos, formatInputGain, formatDelay, offsetToPos, posToOffset, formatOffset, widthToPos, posToWidth, formatWidth } from "./input.js";
+import { LINE_GAIN, gainToPos, posToGain, delayToPos, posToDelay, dragByPos, formatInputGain, formatDelay, offsetToPos, posToOffset, formatOffset, widthToPos, posToWidth, formatWidth, formatLevel, DIRECT_LEVELS, formatStep } from "./input.js";
 import { PALETTE, hslHex, textOn, loadTints, saveTints, setTint } from "./tint.js";
 import { RANGES, step, sig3, logToPos, posToLog, linToPos, posToLin, formatDb as formatDynDb, formatMs, formatRatio, formatHz, compGR, gateGR, curve, mode } from "./dynamics.js";
 import { freqToX, xToFreq, gainToY, yToGain, roundFreq, dragFreq, dragGain, dragQ, qToPos, posToQ, bandDb, curveDb, formatFreq, formatGain, formatQ } from "./eq.js";
@@ -342,6 +342,14 @@ tests.push(
     h.store.writable = ["in", "fx"];
     eq(h.store.canWrite("in.6.mute"), true, "group writable");
   }],
+  ["an unread control can be tapped when asked (the direct out level, spec 51)", () => {
+    const h = harness();
+    eq(h.store.tap("in.6.direct.level", 6), false, "refused by default");
+    eq(h.store.tap("in.6.direct.level", 6, { unread: true }), true, "sent with unread");
+    eq(h.sent.map((m) => [m.id, m.value]), [["in.6.direct.level", 6]], "the set");
+    h.store.readOnly = true;
+    eq(h.store.tap("in.6.direct.level", 3, { unread: true }), false, "never on a read-only server");
+  }],
   ["a name kept from the last run is unconfirmed until the console gives it", () => {
     const h = harness();
     h.store.change({ id: "in.6.name", value: "Hat", from: "cache" });
@@ -495,6 +503,8 @@ tests.push(
     eq(widthToPos(0), 0.5, "Mono is the centre");
     for (const w of [-100, -30, 0, 45, 100]) eq(posToWidth(widthToPos(w)), w, `width ${w} round trip`);
     eq([formatWidth(0), formatWidth(100), formatWidth(-100), formatWidth(45), formatWidth(-30)], ["Mono", "Stereo", "RvrStr", "+45", "-30"], "width text");
+    eq([formatLevel(OFF), formatLevel(0), formatLevel(12), formatLevel(-6.04), formatLevel(undefined)], ["-∞ dB", "0.0 dB", "+12.0 dB", "-6.0 dB", ""], "direct out level text");
+    eq(DIRECT_LEVELS.map(formatStep), ["0", "+3", "+6", "+9", "+12"], "direct out level buttons");
   }],
   ["tint palette: 48 different colours", () => {
     eq(PALETTE.length, 48, "size");

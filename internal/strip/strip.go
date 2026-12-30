@@ -62,6 +62,8 @@ type Layout struct {
 	Panel Panel `json:"panel"`
 	// Snapshots describes the Snapshots page and the status bar.
 	Snapshots Snapshots `json:"snapshots"`
+	// Patchbay describes the channel strip on the Patchbay page.
+	Patchbay PatchbayLayout `json:"patchbay"`
 }
 
 // Snapshots locates the controls that recall the previous and next

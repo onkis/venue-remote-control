@@ -93,3 +93,7 @@ dyn st-ch28.png $GRAT "100:1"; dyn st-ch28.png $GHOLD "165 ms"; dyn st-ch28.png 
 # A 4 touches the digit after it (but not a 1): every pair, from the
 # knee field (2026-12-30). Without them 43 read as 48.
 for v in 40 42 43 44 45 46 47 49; do dyn knee-$v.png $KNEE "[$v]"; done
+
+# The direct out level on the Patchbay page's channel strip (spec 51).
+LEVEL="108 626 149 640"
+learn patchbay/min.png $LEVEL "-INF"

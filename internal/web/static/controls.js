@@ -132,7 +132,13 @@ export class ControlStore {
 
   // canWrite reports whether the server will take a change to id.
   canWrite(id) {
-    if (this.readOnly || !this.has(id)) return false;
+    return this.has(id) && this.canSend(id);
+  }
+
+  // canSend reports whether the server would take a change to id, read
+  // or not.
+  canSend(id) {
+    if (this.readOnly) return false;
     const group = id.split(".")[0];
     // "console.selected" is the console's own, not a strip group's.
     return !this.writable || group === "console" || this.writable.includes(group);
@@ -186,8 +192,10 @@ export class ControlStore {
   }
 
   // tap sets a value in one go, as for a mute button or a double-tap.
-  tap(id, value) {
-    if (!this.canWrite(id)) return false;
+  // With unread it may be a control not read from the console yet, such
+  // as the direct out level (spec 51): the set reads it.
+  tap(id, value, { unread = false } = {}) {
+    if (!(unread ? this.canSend(id) : this.canWrite(id))) return false;
     const c = this.entry(id);
     this.clearTimer(c.timer);
     c.timer = null;
