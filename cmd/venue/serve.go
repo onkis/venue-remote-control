@@ -86,22 +86,11 @@ func liveMixer(cmd *cobra.Command, with ...func(*mixer.Options)) (*mixer.Live, s
 }
 
 // logStatus prints the console connection's state each time it changes,
-// until the mixer closes.
+// until the mixer closes. While the console is down it says so once,
+// with the first error: the retries' errors, and their countdown to the
+// next attempt, are left to the browser's status.
 func logStatus(out io.Writer, m mixer.Mixer) {
-	last := ""
-	say := func(st mixer.Status) {
-		line := "console: connected, " + st.Page + " page"
-		if stale, why := st.Stale(); stale {
-			line = "console: " + why
-			if st.Error != "" && !st.Connected {
-				line += " (" + st.Error + ")"
-			}
-		}
-		if line != last {
-			fmt.Fprintln(out, line)
-			last = line
-		}
-	}
+	say := statusLine(out)
 	for {
 		events, cancel := m.Subscribe()
 		say(m.State().Status)
@@ -117,6 +106,35 @@ func logStatus(out io.Writer, m mixer.Mixer) {
 			return // closed at once: the mixer has closed
 		}
 		// Otherwise this reader fell behind and was dropped; start again.
+	}
+}
+
+// statusLine returns a func that prints a status when it says something
+// new.
+func statusLine(out io.Writer) func(mixer.Status) {
+	last, down := "", false
+	return func(st mixer.Status) {
+		line := "console: connected, " + st.Page + " page"
+		if stale, why := st.Stale(); stale {
+			line = "console: " + why
+		}
+		if !st.Connected {
+			if down && last != "" {
+				return // still down: said once already
+			}
+			if st.Error != "" {
+				down = true
+				fmt.Fprintln(out, line+" ("+st.Error+")")
+				last = line
+				return
+			}
+		} else {
+			down = false
+		}
+		if line != last {
+			fmt.Fprintln(out, line)
+			last = line
+		}
 	}
 }
 
