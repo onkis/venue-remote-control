@@ -16,7 +16,8 @@ import (
 // one spare channel of the real console, timed, then put back.
 func writeTestCmd() *cobra.Command {
 	var channel, count, aux int
-	var eq bool
+	var eq, input, phantom bool
+	var only string
 	var stripID, also string
 	cmd := &cobra.Command{
 		Use:   "write-test",
@@ -69,6 +70,9 @@ func writeTestCmd() *cobra.Command {
 			}
 			if eq {
 				return eqTest(ctx, cmd, live, channel, count)
+			}
+			if input {
+				return inputTest(ctx, cmd, live, channel, phantom, only)
 			}
 			fmt.Fprintf(out, "%s starts with mute %v, fader %v\n", stripID, mute0.Value, fader0.Value)
 			// Put the channel back whatever happens, on a fresh context.
@@ -154,6 +158,9 @@ func writeTestCmd() *cobra.Command {
 	cmd.Flags().Bool("type-faders", false, "set faders by typing the value instead of dragging")
 	cmd.Flags().IntVar(&count, "count", 50, "sets of each kind")
 	cmd.Flags().Duration("field-rest", 0, "with --eq: how long the pointer rests on a number field before the click that opens it")
+	cmd.Flags().BoolVar(&input, "input", false, "with --channel: test the channel's input section (gain, delay, switches, bus assign) instead (the channel stays selected)")
+	cmd.Flags().StringVar(&only, "only", "", "with --input: test only these controls, comma-separated ids after the channel (input.gain,input.offset,input.width,pan)")
+	cmd.Flags().BoolVar(&phantom, "phantom", false, "with --input: also switch 48V (only on a channel with nothing plugged in)")
 	cmd.Flags().BoolVar(&eq, "eq", false, "with --channel: test the channel's EQ and high-pass filter instead of its mute and fader (the channel stays selected)")
 	cmd.Flags().IntVar(&aux, "aux", 0, "with --channel: test the channel's send to this aux instead of its mute and fader")
 	return cmd
@@ -298,5 +305,119 @@ func eqTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channel, 
 	run("gain", gainID, func(i int) any { return float64(i%13) - 6 })
 	run("frequency", freqID, func(i int) any { return 500.0 + 350*float64(i%12) })
 	run("Q", qID, func(i int) any { return 0.5 + 0.4*float64(i%10) })
+	return nil
+}
+
+// inputTest is spec 48's first console run: one set of each input
+// control of a spare channel, reported in full, then everything put
+// back. 48V is left alone unless asked for. The channel stays selected.
+func inputTest(ctx context.Context, cmd *cobra.Command, live *mixer.Live, channel int, phantom bool, only string) error {
+	out := cmd.OutOrStdout()
+	if channel < 1 {
+		return fmt.Errorf("--input needs --channel")
+	}
+	if err := live.Set(ctx, mixer.SelectedControl, mixer.StripID("in", channel)); err != nil {
+		return err
+	}
+	id := func(section, param string) string { return mixer.InputID(channel, section, param) }
+	stereoID := id("input", "stereo")
+	var stereo bool
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		c, ok := live.State().Controls[id("input", "gain")]
+		if s, ok2 := live.State().Controls[stereoID]; ok && ok2 && c.From == mixer.FromConsole {
+			stereo = s.Value == true
+			break
+		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("the input section of channel %d was not read within 20 s", channel)
+		}
+	}
+	type change struct {
+		id string
+		to func(start any) any
+	}
+	flip := func(start any) any { return start != true }
+	changes := []change{
+		{id("input", "gain"), func(start any) any {
+			if stereo {
+				return 6.0 // a line input runs -20 to +18 dB
+			}
+			return 30.0
+		}},
+		{id("delay", "ms"), func(any) any { return 10.0 }},
+		{id("input", "phase"), flip},
+		{id("delay", "on"), flip},
+		{id("direct", "on"), flip},
+		{id("bus", "lr"), flip},
+		{id("bus", "cmono"), flip},
+		{id("bus", "1"), flip},
+		{id("bus", "8"), flip},
+		{id("bus", "stereo"), flip},
+		{mixer.ID("in", channel, "pan"), func(start any) any {
+			if start == -35.0 {
+				return 35.0
+			}
+			return -35.0
+		}},
+	}
+	st := live.State()
+	if stereo {
+		changes = append(changes, change{id("input", "offset"), func(any) any { return -3.0 }},
+			change{id("input", "width"), func(start any) any {
+				if start == 50.0 {
+					return -50.0
+				}
+				return 50.0
+			}})
+	} else if _, ok := st.Controls[id("input", "pad")]; ok {
+		changes = append(changes, change{id("input", "pad"), flip})
+		if phantom {
+			changes = append(changes, change{id("input", "phantom"), flip})
+		}
+	}
+	if only != "" {
+		keep := map[string]bool{}
+		for _, part := range strings.Split(only, ",") {
+			keep[fmt.Sprintf("in.%d.%s", channel, strings.TrimSpace(part))] = true
+		}
+		var kept []change
+		for _, c := range changes {
+			if keep[c.id] {
+				kept = append(kept, c)
+			}
+		}
+		changes = kept
+	}
+	start := map[string]any{}
+	fmt.Fprintf(out, "channel %d (stereo %v) starts with:\n", channel, stereo)
+	for _, c := range changes {
+		v, ok := st.Controls[c.id]
+		if !ok {
+			return fmt.Errorf("%s was not read", c.id)
+		}
+		start[c.id] = v.Value
+		fmt.Fprintf(out, "  %s = %v\n", c.id, v.Value)
+	}
+	defer func() {
+		rctx, rcancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer rcancel()
+		for i := len(changes) - 1; i >= 0; i-- {
+			c := changes[i]
+			fmt.Fprintf(out, "put back: %s = %v (%v)\n", c.id, start[c.id], errText(live.Set(rctx, c.id, start[c.id])))
+		}
+	}()
+	failed := 0
+	for _, c := range changes {
+		v := c.to(start[c.id])
+		t0 := time.Now()
+		err := live.Set(ctx, c.id, v)
+		if err != nil {
+			failed++
+		}
+		fmt.Fprintf(out, "set %s to %v: %s in %d ms; the console shows %v\n", c.id, v, errText(err), time.Since(t0).Milliseconds(), live.State().Controls[c.id].Value)
+	}
+	if failed > 0 {
+		return fmt.Errorf("%d of %d sets failed", failed, len(changes))
+	}
 	return nil
 }

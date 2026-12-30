@@ -39,3 +39,25 @@ learn eq/q091.png 508 132 551 146 0.91
 learn eq/q010.png 508 132 551 146 0.10
 learn eq/gain-18.png 548 98 592 112 "-18.0 dB"
 learn eq/gain18.png 548 98 592 112 "+18.0 dB"
+
+# The Input block (spec 48, captured 2026-12-30): gain, Right Offset and
+# delay, which the console shows in feet ("282.5 f").
+learn input/base.png 108 282 148 296 "+33.8 dB"
+learn input/gain-max.png 108 282 148 296 "+60.0 dB"
+learn input/st-base.png 143 264 183 278 "+1.0 dB"
+learn input/st-offset-minus.png 108 331 148 345 "-6.0 dB"
+learn input/base.png 108 390 148 404 "0.0 f"
+learn input/delay-off-set.png 108 390 148 404 "10.0 f"
+learn input/delay-max.png 108 390 148 404 "282.5 f"
+
+# The pan box under the Pan knob ("<0>", "<100", "100>") and, on a
+# stereo channel, the balance and width boxes ("Mono", "Stereo",
+# "RvrStr", "+50").
+learn input/base.png 220 463 258 477 "<0>"
+learn input/pan-left.png 220 463 258 477 "<100"
+learn input/pan-right.png 220 463 258 477 "100>"
+learn input/st-base.png 196 463 236 477 "<0>"
+learn input/st-width-mono.png 246 463 283 477 "Mono"
+learn input/st-width-stereo.png 246 463 283 477 "S[te][re]o"
+learn input/st-width-rwr-stereo.png 246 463 283 477 "Rv[rS][tr]"
+learn input/st-width-50.png 246 463 283 477 "+50"

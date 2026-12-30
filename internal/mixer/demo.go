@@ -130,6 +130,9 @@ func (d *Demo) seed() {
 		for id, v := range demoEQ(i) {
 			d.set(id, v, FromConsole)
 		}
+		for id, v := range demoInput(i) {
+			d.set(id, v, FromConsole)
+		}
 		// Aux sends: a varied but repeatable spread, a few of them on.
 		for a := 1; a <= Auxes; a++ {
 			level, on := FaderOff, (i*5+a*3)%7 == 0
@@ -277,6 +280,9 @@ func (d *Demo) writer() {
 			}
 		}
 		d.set(w.id, w.value, FromClient)
+		if ch, _, param, ok := ParseInput(w.id); ok && param == "guess" && w.value == true {
+			d.gainGuess(ch)
+		}
 		w.done <- nil
 	}
 }

@@ -6,7 +6,8 @@
 // "console.selected" names, whoever selected it.
 
 import { MixView } from "./mix.js";
-import { PALETTE, tintOf, pickTint, onTint } from "./tint.js";
+import { tintOf, onTint } from "./tint.js";
+import { InputPanel } from "./input.js";
 import { BANDS, GAIN_MAX, HPF_MAX, freqToX, xToFreq, gainToY, dragFreq, dragGain, dragQ, qToPos, curveDb, bandDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 const doubleTapMs = 320;
@@ -102,25 +103,9 @@ export class ChannelView {
     this.q.append(el("span", "q-label", "Q"), track);
     this.controls.append(bands, this.bandIn, this.shelf, this.q);
 
-    // INPUT: the strip's colour, kept on this device (spec 47).
+    // INPUT: the channel's input section and its colour.
     this.input = el("div", "chan-input");
-    const colorHead = el("h3", "", "COLOR");
-    this.swatches = el("div", "swatches");
-    this.swatches.setAttribute("role", "radiogroup");
-    this.swatches.setAttribute("aria-label", "Channel color");
-    for (const c of PALETTE) {
-      const b = button("swatch", "", c);
-      b.setAttribute("role", "radio");
-      b.setAttribute("aria-label", c);
-      b.dataset.color = c;
-      b.style.setProperty("--swatch", c);
-      b.onclick = () => this.channel() && pickTint(this.channel(), c);
-      this.swatches.append(b);
-    }
-    this.noTint = button("no-tint", "NONE", "No color");
-    this.noTint.onclick = () => this.channel() && pickTint(this.channel(), null);
-    const note = el("p", "chan-note", "The color is kept in this browser only; the console does not show it.");
-    this.input.append(colorHead, this.swatches, this.noTint, note);
+    this.inputPanel = new InputPanel(this.input, store, { id: (part) => this.id(part), channel: () => this.channel(), fine: () => this.fine });
     onTint(() => (this.dirty = true));
 
     main.append(head, this.empty, this.graph, this.controls, this.input);
@@ -189,6 +174,7 @@ export class ChannelView {
       this.dirty = true;
       return;
     }
+    if (/^group\.\d+\.name$/.test(id)) this.dirty = true; // INPUT's bus buttons show group names
     const ch = this.channel();
     if (!ch || !id.startsWith(ch + ".")) return;
     this.strip.controlChanged(id);
@@ -279,8 +265,7 @@ export class ChannelView {
     this.input.hidden = !ch || eqShown;
     if (ch && !eqShown) {
       why = "";
-      for (const b of this.swatches.children) b.setAttribute("aria-checked", String(b.dataset.color === tint));
-      this.noTint.setAttribute("aria-pressed", String(!tint));
+      this.inputPanel.render();
     }
     this.empty.textContent = why;
     this.empty.hidden = !why;

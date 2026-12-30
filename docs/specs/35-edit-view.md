@@ -4,6 +4,8 @@
 
 **2026-12-18:** selecting a channel and its EQ are now specs 42–46, with Mike's decision that the view follows the console's selection. What is left here is the input section and the dynamics.
 
+**2026-12-29:** the INPUT section's browser side is spec 48. This spec still covers reading and setting those fields on the console.
+
 ## Goal
 
 Tap a scribble strip to edit that channel: input section, 4-band EQ, compressor/limiter, expander/gate.

@@ -119,6 +119,8 @@ type Panel struct {
 	// channel's panel.
 	EQ  EQLayout  `json:"eq"`
 	HPF HPFLayout `json:"hpf"`
+	// Input is the Input, Bus Assign and Direct Out blocks (spec 48).
+	Input InputLayout `json:"input"`
 }
 
 // PanelFader locates the selected channel's large fader.

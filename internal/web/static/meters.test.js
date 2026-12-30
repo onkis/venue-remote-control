@@ -8,6 +8,7 @@ import { OFF, MARKS, posToDb, dbToPos, formatDb, formatMark, dragPos, dragPan, f
 import { ControlStore } from "./controls.js";
 import { sortStrips, stripOf, sendOf } from "./mix.js";
 import { loadBank, saveBank, pick, toggle } from "./userbank.js";
+import { LINE_GAIN, gainToPos, posToGain, delayToPos, posToDelay, dragByPos, formatInputGain, formatDelay, offsetToPos, posToOffset, formatOffset, widthToPos, posToWidth, formatWidth } from "./input.js";
 import { PALETTE, hslHex, textOn, loadTints, saveTints, setTint } from "./tint.js";
 import { freqToX, xToFreq, gainToY, yToGain, roundFreq, dragFreq, dragGain, dragQ, qToPos, posToQ, bandDb, curveDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
@@ -465,6 +466,34 @@ tests.push(
     const b = { type: "bell", freq: 1000, gain: -2, q: 1 };
     near(curveDb([a, b], 1000), 4, 1e-6, "two bands at one frequency");
     eq(curveDb([], 1000), 0, "no bands");
+  }],
+  ["input gain and delay scales", () => {
+    eq(posToGain(0), 10, "mic gain bottom");
+    eq(posToGain(0, LINE_GAIN), -20, "line gain bottom");
+    eq(posToGain(1, LINE_GAIN), 18, "line gain top");
+    near(posToGain(gainToPos(5.4, LINE_GAIN), LINE_GAIN), 5.4, 0.05, "line gain round trip");
+    eq(posToGain(1), 60, "gain top");
+    for (const g of [10, 23.5, 41.2, 60]) near(posToGain(gainToPos(g)), g, 0.05, `gain ${g} round trip`);
+    eq(posToDelay(0), 0, "delay bottom");
+    eq(posToDelay(1), 250, "delay top");
+    ok(delayToPos(10) > 0.15, "the first 10 ms get over 15% of the travel");
+    for (const d of [0, 4.2, 33.3, 250]) near(posToDelay(delayToPos(d)), d, 0.05, `delay ${d} round trip`);
+    eq(dragByPos(20, 50, 200, gainToPos, posToGain), 32.5, "a quarter of the travel is 12.5 dB");
+    eq(dragByPos(20, 50, 200, gainToPos, posToGain, true), 23.1, "FINE is a quarter");
+    eq(dragByPos(30, 900, 200, gainToPos, posToGain), 60, "clamped at the top");
+    eq(formatInputGain(31), "+31.0 dB", "gain text");
+    eq(formatDelay(4.2), "4.7 ft · 4.2 ms", "delay text");
+    eq(formatDelay(250), "282.5 ft · 250.0 ms", "delay max reads as the console does");
+    eq(formatInputGain(-3), "-3.0 dB", "negative gain text");
+  }],
+  ["stereo offset and width", () => {
+    eq(offsetToPos(0), 0.5, "offset centre");
+    for (const d of [-20, -1.3, 0, 6.5, 20]) near(posToOffset(offsetToPos(d)), d, 0.05, `offset ${d} round trip`);
+    eq(formatOffset(0), "0.0 dB", "offset text");
+    eq(formatOffset(-1.5), "-1.5 dB", "negative offset text");
+    eq(widthToPos(0), 0.5, "Mono is the centre");
+    for (const w of [-100, -30, 0, 45, 100]) eq(posToWidth(widthToPos(w)), w, `width ${w} round trip`);
+    eq([formatWidth(0), formatWidth(100), formatWidth(-100), formatWidth(45), formatWidth(-30)], ["Mono", "Stereo", "RvrStr", "+45", "-30"], "width text");
   }],
   ["tint palette: 48 different colours", () => {
     eq(PALETTE.length, 48, "size");

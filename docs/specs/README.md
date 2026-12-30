@@ -82,7 +82,7 @@ Build in order. Each spec is small and stands alone.
 | 30 | [Console writes](30-console-writes.md) | Crawl | built; console runs passed (mute 0.2 s, fader by drag 0.27 s); pan not built |
 | 31 | [Channel names](31-channel-names.md) | Crawl | built; both pages' names read correctly on the console 10 Dec 2026; cache is not per show yet |
 | 32 | [Aux sends](32-aux-sends.md) | Crawl | built; sends set and read on the console (channel 25) 10 Dec 2026; surface check with Mike still owed |
-| 33 | [Snapshots](33-snapshots.md) | Crawl | |
+| 33 | [Snapshots](33-snapshots.md) | Crawl | closed 29 Dec 2026 (Mike): the current snapshot's name and PREV/NEXT (spec 39) are what was built; the snapshot list and recalling any snapshot are not |
 | 34 | [Numeric reader and GAIN view](34-numeric-gain.md) | Run | |
 | 35 | [Channel EDIT view](35-edit-view.md) | Run | |
 | 36 | [Outputs](36-outputs.md) | Run | |
@@ -97,6 +97,7 @@ Build in order. Each spec is small and stands alone.
 | 45 | [EQ view](45-eq-view.md) | Run | built; works in the demo 18 Dec 2026; iPad and console not yet checked |
 | 46 | [EQ writes on the console](46-eq-writes.md) | Run | built; `write-test --eq` passed on the console 18 Dec 2026 (channel 25); limits and the iPad not yet checked |
 | 47 | [INPUT section and channel color](47-input-color.md) | Run | built; works in the demo 19 Dec 2026; iPad not yet checked |
+| 48 | [INPUT section](48-input-section.md) | Run | read and written on the console 30 Dec 2026 (mono ch 25: all 11 sets); 48V, GUESS and a stereo channel not yet run live; source, patch and width not read |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 

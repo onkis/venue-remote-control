@@ -272,3 +272,271 @@ func TestEQText(t *testing.T) {
 		}
 	}
 }
+
+func TestParseInput(t *testing.T) {
+	for _, id := range []string{"in.6.input.gain", "in.6.input.phantom", "in.6.input.pad", "in.6.input.phase", "in.6.delay.ms", "in.6.delay.on",
+		"in.6.direct.on", "in.6.direct.patch", "in.6.bus.lr", "in.6.bus.cmono", "in.6.bus.stereo", "in.6.bus.1", "in.48.bus.8"} {
+		if _, _, _, ok := ParseInput(id); !ok {
+			t.Errorf("ParseInput(%q) was refused", id)
+		}
+	}
+	for _, id := range []string{"in.6.input", "in.6.input.q", "in.6.bus.9", "in.6.bus.0", "in.6.bus.01", "fx.1.bus.lr", "in.49.bus.lr", "in.6.delay.ms.on", "in.6.eq.on"} {
+		if _, _, _, ok := ParseInput(id); ok {
+			t.Errorf("ParseInput(%q) was accepted", id)
+		}
+	}
+	if InputID(6, "bus", "lr") != "in.6.bus.lr" {
+		t.Error("InputID built the wrong id")
+	}
+}
+
+func TestCheckValueForInput(t *testing.T) {
+	if v, err := CheckValue("in.6.input.gain", 23.46); err != nil || v != 23.5 {
+		t.Errorf("gain = %v, %v", v, err)
+	}
+	if v, err := CheckValue("in.6.delay.ms", 4.24); err != nil || v != 4.2 {
+		t.Errorf("delay = %v, %v", v, err)
+	}
+	if v, err := CheckValue("in.6.bus.3", true); err != nil || v != true {
+		t.Errorf("bus = %v, %v", v, err)
+	}
+	for _, c := range []struct {
+		id string
+		v  any
+	}{{"in.6.input.gain", 70.0}, {"in.6.input.gain", -25.0}, {"in.6.delay.ms", -1.0}, {"in.6.delay.ms", 300.0}, {"in.6.input.phantom", 1.0}, {"in.6.bus.lr", "yes"}} {
+		if _, err := CheckValue(c.id, c.v); err == nil {
+			t.Errorf("CheckValue(%q, %v) was accepted", c.id, c.v)
+		}
+	}
+	for _, id := range []string{"in.6.direct.patch", "in.6.input.source", "in.6.input.stereo"} {
+		if _, err := CheckValue(id, "x"); !errors.Is(err, ErrReadOnly) {
+			t.Errorf("%s: err = %v, want ErrReadOnly", id, err)
+		}
+	}
+	if v, err := CheckValue("in.6.input.width", 49.6); err != nil || v != 50.0 {
+		t.Errorf("width = %v, %v", v, err)
+	}
+	if v, err := CheckValue("in.6.input.offset", -1.26); err != nil || v != -1.3 {
+		t.Errorf("offset = %v, %v", v, err)
+	}
+	if _, err := CheckValue("in.6.input.offset", 21.0); err == nil {
+		t.Error("an offset of 21 dB was accepted")
+	}
+}
+
+func TestDemoSetsTheInputSection(t *testing.T) {
+	d := newDemo(t, DemoOptions{})
+	if v := d.State().Controls["in.6.direct.patch"].Value; v != "S 6" {
+		t.Fatalf("channel 6's direct out is patched to %v", v)
+	}
+	st := d.State().Controls
+	if st["in.28.input.stereo"].Value != true || st["in.28.input.source"].Value != "FOHAnalg5-6" {
+		t.Errorf("channel 28 is not the stereo FOH line input: %v %v", st["in.28.input.stereo"].Value, st["in.28.input.source"].Value)
+	}
+	if _, ok := st["in.28.input.phantom"]; ok {
+		t.Error("a FOH line input has 48V")
+	}
+	if _, ok := st["in.3.input.width"]; ok {
+		t.Error("a mono channel has a width")
+	}
+	if err := d.Set(bg, "in.3.input.gain", 31.04); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.State().Controls["in.3.input.gain"].Value; v != 31.0 {
+		t.Errorf("gain = %v", v)
+	}
+	if err := d.Set(bg, "in.3.input.guess", true); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.State().Controls["in.3.input.gain"].Value; v != 32.0 {
+		t.Errorf("gain after Gain Guess = %v, want +32", v)
+	}
+	if v := d.State().Controls["in.3.input.guess"].Value; v != false {
+		t.Errorf("guess = %v after the guess, want false: it is a one-shot", v)
+	}
+	if err := d.Set(bg, "in.3.bus.4", true); err != nil {
+		t.Fatal(err)
+	}
+	if v := d.State().Controls["in.3.bus.4"].Value; v != true {
+		t.Errorf("bus.4 = %v", v)
+	}
+}
+
+// Without the field font the panel cannot be read, so nothing is written.
+func TestLiveRefusesInputWritesWithoutTheFieldFont(t *testing.T) {
+	l, d := newLive(t, "inputs.png")
+	eventually(t, "the first read", func() bool { return l.State().Status.Page != "" })
+	if err := l.Set(bg, "in.6.input.phantom", true); !errors.Is(err, ErrNoWrites) {
+		t.Errorf("err = %v, want ErrNoWrites", err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+}
+
+func TestStereoPanIsWritableButStereoIsNot(t *testing.T) {
+	if v, err := CheckValue("in.3.bus.stereo", true); err != nil || v != true {
+		t.Errorf("bus.stereo: %v, %v", v, err)
+	}
+	if _, err := CheckValue("in.3.input.stereo", true); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("input.stereo: %v, want ErrReadOnly", err)
+	}
+}
+
+func TestSelectedChannelsInputSectionIsRead(t *testing.T) {
+	l, d := eqWriter(t, "input/base.png")
+	for id, want := range map[string]any{
+		"in.25.input.gain":    33.8,
+		"in.25.input.stereo":  false,
+		"in.25.input.phantom": false,
+		"in.25.input.pad":     false,
+		"in.25.input.phase":   false,
+		"in.25.input.guess":   false,
+		"in.25.delay.ms":      0.0,
+		"in.25.delay.on":      false,
+		"in.25.direct.on":     true,
+		"in.25.bus.lr":        true,
+		"in.25.bus.cmono":     false,
+		"in.25.bus.1":         false,
+		"in.25.bus.stereo":    false,
+	} {
+		eventually(t, id, func() bool { return control(l, id).From == FromConsole })
+		if c := control(l, id); c.Value != want {
+			t.Errorf("%s = %+v, want %v", id, c, want)
+		}
+	}
+	if _, ok := l.State().Controls["in.25.input.offset"]; ok {
+		t.Error("a mono channel has no right offset")
+	}
+	if c := d.Clicks(); len(c) != 0 {
+		t.Errorf("reading clicked: %v", c)
+	}
+}
+
+func TestStereoChannelsInputSectionIsRead(t *testing.T) {
+	l, _ := inputWriter(t, "in.28", "input/st-offset-plus.png")
+	for id, want := range map[string]any{
+		"in.28.input.gain":   1.0,
+		"in.28.input.offset": 6.0,
+		"in.28.input.stereo": true,
+	} {
+		if c := control(l, id); c.Value != want {
+			t.Errorf("%s = %+v, want %v", id, c, want)
+		}
+	}
+	if _, ok := l.State().Controls["in.28.input.phantom"]; ok {
+		t.Error("a FOH line input has no 48V")
+	}
+}
+
+// inputWriter is eqWriter for a channel other than 25.
+func inputWriter(t *testing.T, strip string, frames ...string) (*Live, *screen.DryRun) {
+	t.Helper()
+	layout, _ := assets.Layout("3.1.1.286")
+	nameFont, _ := assets.NameFont("3.1.1.286")
+	fieldFont, _ := assets.FieldFont("3.1.1.286")
+	var imgs []*image.RGBA
+	for _, f := range frames {
+		imgs = append(imgs, loadPNG(t, f))
+	}
+	d := screen.NewDryRun(imgs...)
+	l, err := NewLive(dryRunSource{d}, layout, Options{PollWait: 2 * time.Millisecond, RestoreAfter: time.Hour, NameFont: nameFont,
+		FieldFont: fieldFont, NoNameSweep: true, Log: screen.NewActionLog(&syncBuffer{}, t.TempDir())})
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.nameTimes.settle = 20 * time.Millisecond
+	l.settle = 0
+	t.Cleanup(l.Close)
+	eventually(t, "the input section", func() bool { return control(l, strip+".input.gain").From == FromConsole })
+	return l, d
+}
+
+func TestSetPhantomClicksItsButtonOnce(t *testing.T) {
+	l, d := eqWriter(t, "input/base.png", "input/phantom.png")
+	if err := l.Set(bg, "in.25.input.phantom", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].Kind != "click" || a[0].At != image.Pt(168, 178) {
+		t.Errorf("actions = %+v, want one click on 48V", a)
+	}
+	if c := control(l, "in.25.input.phantom"); c.Value != true || c.From != FromClient {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+func TestSetBusAlreadyRightSendsNoClick(t *testing.T) {
+	l, d := eqWriter(t, "input/base.png")
+	if err := l.Set(bg, "in.25.bus.lr", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+}
+
+func TestSetInputGainTypesIntoTheOpenField(t *testing.T) {
+	l, d := eqWriter(t, "input/gain-main.png", "input/field-gain-open.png", "input/gain-30.png")
+	if err := l.Set(bg, "in.25.input.gain", 30.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	want := []screen.Action{
+		{Kind: "click", At: image.Pt(138, 289), Hold: vnc.HoldFast},
+		{Kind: "type", Text: "30.0"},
+		{Kind: "key", Key: vnc.KeyEnter},
+	}
+	if len(a) != len(want) {
+		t.Fatalf("actions = %+v, want %+v", a, want)
+	}
+	for i := range want {
+		if a[i] != want[i] {
+			t.Errorf("action %d = %+v, want %+v", i, a[i], want[i])
+		}
+	}
+	if c := control(l, "in.25.input.gain"); c.Value != 30.0 || c.From != FromClient {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+func TestSetDelayTypesFeet(t *testing.T) {
+	l, d := eqWriter(t, "input/delay-off-set.png", "input/field-delay-open.png", "input/delay-max.png")
+	if err := l.Set(bg, "in.25.delay.ms", 250.0); err != nil {
+		t.Fatal(err)
+	}
+	var typed []string
+	for _, a := range did(d) {
+		if a.Kind == "type" {
+			typed = append(typed, a.Text)
+		}
+	}
+	if len(typed) != 1 || typed[0] != "282.5" {
+		t.Errorf("typed %q, want 282.5 (feet)", typed)
+	}
+	if c := control(l, "in.25.delay.ms"); c.Value != 250.0 || c.From != FromClient {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+func TestGainGuessClicksOnce(t *testing.T) {
+	l, d := eqWriter(t, "input/base.png")
+	if err := l.Set(bg, "in.25.input.guess", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].Kind != "click" || a[0].At != image.Pt(168, 230) {
+		t.Errorf("actions = %+v, want one click on GUESS", a)
+	}
+	if c := control(l, "in.25.input.guess"); c.Value != false {
+		t.Errorf("guess = %+v, want false: a one-shot", c)
+	}
+}
+
+func TestOffsetOnlyOnAStereoChannel(t *testing.T) {
+	l, d := eqWriter(t, "input/base.png")
+	if err := l.Set(bg, "in.25.input.offset", 3.0); err == nil {
+		t.Error("want an error: ch 25 is mono")
+	}
+	if a := did(d); len(a) != 0 {
+		t.Errorf("actions = %+v, want none", a)
+	}
+}

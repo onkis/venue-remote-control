@@ -76,6 +76,12 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		} else {
 			run = func(t *Turn) (string, error) { return l.setSendSwitch(t, id, loc, ch, aux, part, v.(bool)) }
 		}
+	} else if ch, section, param, ok := ParseInput(id); ok {
+		loc, ok := l.where[StripID("in", ch)]
+		if !ok {
+			return fmt.Errorf("%s: this console layout has no such channel: %w", id, ErrNoWrites)
+		}
+		run = func(t *Turn) (string, error) { return l.setInput(t, id, loc, ch, section, param, v) }
 	} else if ch, section, band, param, ok := ParseEQ(id); ok {
 		loc, ok := l.where[StripID("in", ch)]
 		if !ok {
@@ -102,9 +108,14 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 				}
 				return l.dragFader(t, id, loc, v.(float64), before, known)
 			}
+		case "pan":
+			if group != "in" {
+				return fmt.Errorf("%s: changing pan is built for input channels only: %w", id, ErrNoWrites)
+			}
+			// Typed into the box under the selected channel's Pan knob
+			// (spec 48); the channel is selected first.
+			run = func(t *Turn) (string, error) { return l.setPan(t, id, loc, num, v.(float64)) }
 		default:
-			// Pan needs its box found and its typing format measured on the
-			// console first: text the console cannot parse resets a control.
 			return fmt.Errorf("%s: changing %s is not built yet: %w", id, param, ErrNoWrites)
 		}
 	}

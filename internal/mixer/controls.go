@@ -208,6 +208,9 @@ func CheckValue(id string, value any) (any, error) {
 	if _, _, _, param, ok := ParseEQ(id); ok {
 		return checkEQ(id, param, value)
 	}
+	if _, section, param, ok := ParseInput(id); ok {
+		return checkInput(id, section, param, value)
+	}
 	_, _, param, ok := ParseSend(id)
 	switch {
 	case ok && param == "level":

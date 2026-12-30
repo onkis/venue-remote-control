@@ -24,7 +24,8 @@ func (l *Live) readsEQ(id string) bool {
 	return l.layout.Panel.EQ.Present() && l.fieldFont != nil && l.nameFont != nil && strings.HasPrefix(id, "in.")
 }
 
-// readEQ reads the EQ block and the high-pass filter once the name
+// readEQ reads the EQ block, the high-pass filter and the input
+// section (spec 48) once the name
 // reader trusts the panel to belong to the selected channel, and
 // publishes a reading it has seen on two frames running, as readSends
 // does. A field that cannot be read (open for typing, covered, or not
@@ -37,8 +38,7 @@ func (l *Live) readEQ(t *Turn, page string, img *image.RGBA) {
 		return
 	}
 	ch, _ := strconv.Atoi(strings.TrimPrefix(id, "in."))
-	panel := l.layout.Panel
-	got := eqControls(ch, panel.EQ.Read(img, l.fieldFont), panel.HPF.Read(img, l.fieldFont))
+	got := l.panelReading(ch, img) // the EQ, the filter and the input section
 	if id != r.sel || !maps.Equal(got, r.last) {
 		r.sel, r.last, r.published = id, got, false
 		t.Revisit()
