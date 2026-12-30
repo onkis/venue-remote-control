@@ -196,6 +196,7 @@ export class Levels {
     this.page = ""; // the page the last frame was read from
     this.state = new Map(); // id -> { target, peakIn, shown, hold, clipAt }
     this.stale = false;
+    this.dyn = null; // the selected channel's gain reduction (specs 49, 50)
     this.onstrips = () => {}; // the strip list or the live page changed
   }
 
@@ -222,6 +223,7 @@ export class Levels {
   // frame takes one "frame" message from the feed.
   frame(m) {
     this.stale = false;
+    this.dyn = m.dyn ?? null;
     const now = performance.now();
     for (let i = 0; i < this.ids.length; i++) {
       const s = this.state.get(this.ids[i]);
@@ -239,6 +241,7 @@ export class Levels {
   // setStale marks the feed as stopped: meters fall to nothing and dim.
   setStale(stale) {
     this.stale = stale;
+    if (stale) this.dyn = null;
     if (stale) for (const s of this.state.values()) s.target = s.peakIn = 0;
   }
 

@@ -10,6 +10,7 @@ import { sortStrips, stripOf, sendOf } from "./mix.js";
 import { loadBank, saveBank, pick, toggle } from "./userbank.js";
 import { LINE_GAIN, gainToPos, posToGain, delayToPos, posToDelay, dragByPos, formatInputGain, formatDelay, offsetToPos, posToOffset, formatOffset, widthToPos, posToWidth, formatWidth } from "./input.js";
 import { PALETTE, hslHex, textOn, loadTints, saveTints, setTint } from "./tint.js";
+import { RANGES, step, sig3, logToPos, posToLog, linToPos, posToLin, formatDb as formatDynDb, formatMs, formatRatio, formatHz, compGR, gateGR, curve, mode } from "./dynamics.js";
 import { freqToX, xToFreq, gainToY, yToGain, roundFreq, dragFreq, dragGain, dragQ, qToPos, posToQ, bandDb, curveDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 function eq(got, want, what) {
@@ -527,6 +528,33 @@ tests.push(
     eq(loadTints(refuse), {}, "refused read");
     saveTints({ "in.1": "#abcdef" }, refuse); // must not throw
     eq(loadTints(null), {}, "no storage");
+  }],
+  ["dynamics scales", () => {
+    eq([sig3(1.333), sig3(308.4), sig3(4970), sig3(12.64)], [1.33, 308, 4970, 12.6], "three figures");
+    const [lo, hi] = RANGES.comp.attack;
+    eq([logToPos(lo, lo, hi), logToPos(hi, lo, hi)], [0, 1], "log ends");
+    for (const v of [0.1, 1.33, 10, 200]) near(posToLog(logToPos(v, lo, hi), lo, hi), v, v * 0.006, `attack ${v} round trip`);
+    eq(posToLog(2, 1.25, 100), 100, "clamped");
+    eq(posToLin(linToPos(-19, -40, 20), -40, 20), -19, "threshold round trip");
+    eq(posToLin(0.5, 0, 100, 1), 50, "knee in whole steps");
+    eq([step("release", 66.5), step("hold", 11.2), step("release", 1505), step("attack", 0.0205), step("attack", 1.3333), step("ratio", 2.5)], [67, 11, 1510, 0.021, 1.33, 2.5], "the console's typed steps");
+  }],
+  ["dynamics text, as the console shows it", () => {
+    eq([formatDynDb(-19), formatDynDb(6), formatDynDb(0)], ["-19.0 dB", "+6.0 dB", "0.0 dB"], "dB");
+    eq([formatMs(0.1), formatMs(0.041), formatMs(1.33), formatMs(5), formatMs(308), formatMs(4000)], ["100 µs", "41.0 µs", "1.33 ms", "5.00 ms", "308 ms", "4.00 s"], "times");
+    eq([formatRatio(12.6), formatRatio(2), formatRatio(100)], ["12.6:1", "2.00:1", "100:1"], "ratios");
+    eq([formatHz(961), formatHz(4970), formatHz(20000)], ["961 Hz", "4.97 kHz", "20.0 kHz"], "frequencies");
+    eq([mode("comp", 4), mode("comp", 100), mode("gate", 100), mode("gate", 3)], ["COMP", "LIMIT", "GATE", "EXP"], "modes");
+  }],
+  ["dynamics curves", () => {
+    eq(compGR(-30, -20, 4, 0), 0, "below the threshold nothing is reduced");
+    eq(compGR(-10, -20, 4, 0), 7.5, "10 dB over at 4:1 is reduced by 7.5 dB");
+    near(compGR(-20, -20, 4, 100), 1.875, 0.001, "a soft knee starts reducing before the threshold");
+    eq(curve("comp", { threshold: -20, ratio: 4, knee: 0, gain: 3 }, -10), -14.5, "output with make-up gain");
+    eq(gateGR(-10, -30, 100, -20), 0, "above the threshold the gate is open");
+    eq(gateGR(-40, -30, 100, -20), 20, "a gate closes to its range");
+    eq(gateGR(-32, -30, 3, -80), 4, "an expander falls at its ratio");
+    eq(curve("gate", { threshold: -30, ratio: 100, range: -20 }, -40), -60, "gate output");
   }],
 );
 

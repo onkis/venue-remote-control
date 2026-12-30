@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -128,6 +129,9 @@ func (d *Demo) seed() {
 		fader := float64(-(i*7)%13) - 2
 		add("in", i, name, fader, i >= 33 && i <= 35, true)
 		for id, v := range demoEQ(i) {
+			d.set(id, v, FromConsole)
+		}
+		for id, v := range demoDyn(i) {
 			d.set(id, v, FromConsole)
 		}
 		for id, v := range demoInput(i) {
@@ -381,7 +385,48 @@ func (d *Demo) Frame(seq uint64) MeterFrame {
 		f.Levels[i], f.Peaks[i] = float32(now[i]), float32(peaks[i])
 		f.Clip[i] = peaks[i] >= 0.97
 	}
+	// The selected channel's gain reduction, from its level and settings.
+	if sel, _ := st[SelectedControl].Value.(string); strings.HasPrefix(sel, "in.") {
+		for i, strip := range d.strips {
+			if strip != sel {
+				continue
+			}
+			ch, _ := strconv.Atoi(strings.TrimPrefix(sel, "in."))
+			num := func(proc, param string) float64 { v, _ := st[DynID(ch, proc, param)].Value.(float64); return v }
+			on := func(proc string) bool { return st[DynID(ch, proc, "on")].Value == true }
+			level := meterDB(now[i])
+			m := &DynMeter{Strip: sel}
+			if on("comp") {
+				m.Comp = math.Round(compGR(level, num("comp", "threshold"), num("comp", "ratio"), num("comp", "knee"))*10) / 10
+			}
+			if on("gate") {
+				m.Gate = math.Round(gateGR(level, num("gate", "threshold"), num("gate", "ratio"), num("gate", "range"))*10) / 10
+			}
+			f.Dyn = m
+		}
+	}
 	return f
+}
+
+// meterScale is the console meter's scale, bar height to dB, as the
+// browser's meters.js has it.
+var meterScale = [][2]float64{
+	{0, -60}, {0.07, -50}, {0.133, -40}, {0.187, -30}, {0.303, -21}, {0.402, -15},
+	{0.502, -9}, {0.602, -3}, {0.701, 0}, {0.801, 3}, {0.9, 9}, {1, 15},
+}
+
+// meterDB is the level in dB at a meter height, 0 to 1. Nothing is -80.
+func meterDB(level float64) float64 {
+	if level <= 0 {
+		return -80
+	}
+	for i := 1; i < len(meterScale); i++ {
+		if level <= meterScale[i][0] {
+			a, b := meterScale[i-1], meterScale[i]
+			return a[1] + (level-a[0])/(b[0]-a[0])*(b[1]-a[1])
+		}
+	}
+	return 15
 }
 
 // signal is the pretend input level of channel ch at frame k: a steady

@@ -121,6 +121,9 @@ type Panel struct {
 	HPF HPFLayout `json:"hpf"`
 	// Input is the Input, Bus Assign and Direct Out blocks (spec 48).
 	Input InputLayout `json:"input"`
+	// Dyn is the Comp/Lim and Exp/Gate blocks and the side-chain (specs
+	// 49 and 50).
+	Dyn DynLayout `json:"dyn"`
 }
 
 // PanelFader locates the selected channel's large fader.

@@ -45,6 +45,7 @@ func main() {
 
 	root.AddCommand(serveCmd())
 	root.AddCommand(writeTestCmd())
+	root.AddCommand(setCmd())
 	root.AddCommand(snapshotTestCmd())
 	root.AddCommand(namesCmd())
 

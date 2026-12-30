@@ -351,6 +351,9 @@ func (l *Live) onFrame(t *Turn, img *image.RGBA) {
 	l.readName(t, page, img)
 	l.readSends(t, page, img)
 	l.readEQ(t, page, img)
+	if page == PageInputs && l.name.done && l.readsEQ(l.name.sel) {
+		f.Dyn = l.dynMeter(l.name.sel, img) // the selected channel's gain reduction
+	}
 	l.autoSweep(page)
 	l.publishFrame(f)
 }

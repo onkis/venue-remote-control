@@ -61,3 +61,35 @@ learn input/st-width-mono.png 246 463 283 477 "Mono"
 learn input/st-width-stereo.png 246 463 283 477 "S[te][re]o"
 learn input/st-width-rwr-stereo.png 246 463 283 477 "Rv[rS][tr]"
 learn input/st-width-50.png 246 463 283 477 "+50"
+
+# The Comp/Lim and Exp/Gate blocks and the C/L side-chain (specs 49
+# and 50, captured 2026-12-30). A processor that is out shows its
+# fields dimmer; the glyphs are the same.
+THR="684 303 722 317"; ATT="772 303 810 317"; REL="860 303 898 317"
+RAT="650 353 688 367"; KNEE="738 353 776 367"; GAIN="826 353 866 367"
+GTHR="684 413 722 427"; GATT="772 413 810 427"; GREL="860 413 898 427"
+GRAT="650 463 688 477"; GHOLD="738 463 776 477"; GRNG="826 463 866 477"
+LPF="973 271 1011 285"; HPF="939 329 979 343"
+dyn() { learn "dyn/$1" $2 $3 $4 $5 "$6"; }
+dyn comp-in.png $THR "-5.1 dB"; dyn comp-in.png $ATT "5.00 ms"; dyn comp-in.png $REL "500 ms"
+dyn comp-in.png $RAT "2.50:1"; dyn comp-in.png $KNEE "30"; dyn comp-in.png $GAIN "+0.9 dB"
+dyn thresh-min.png $THR "-[40].0 dB"; dyn thresh-max.png $THR "+20.0 dB"
+dyn attack-min.png $ATT "100 us"; dyn attack-max.png $ATT "200 ms"
+dyn release-min.png $REL "10.0 ms"; dyn release-max.png $REL "[4.]00 s"
+dyn ratio-min.png $RAT "1.25:1"; dyn ratio-max.png $RAT "100:1"; dyn ratio-4.png $RAT "[4:]1"
+dyn knee-min.png $KNEE "0"; dyn knee-max.png $KNEE "100"
+dyn gain-min.png $GAIN "-[40].0 dB"; dyn gain-max.png $GAIN "+20.0 dB"
+dyn base.png $THR "-5.1 dB"; dyn base.png $ATT "5.00 ms"; dyn base.png $REL "500 ms"
+dyn base.png $RAT "2.50:1"; dyn base.png $KNEE "30"; dyn base.png $GAIN "+0.9 dB"
+dyn base.png $GTHR "-[48].4 dB"; dyn base.png $GATT "41.0 us"; dyn base.png $GREL "774 ms"
+dyn base.png $GRAT "[4.][48]:1"; dyn base.png $GHOLD "2.00 s"; dyn base.png $GRNG "-28.5 dB"
+dyn base.png $LPF "20.00 kHz"; dyn base.png $HPF "10 Hz"
+dyn lpf-in.png $LPF "20.00 kHz"; dyn lpf-max.png $LPF "10 Hz"; dyn hpf-max.png $HPF "20.00 kHz"
+dyn st-ch28.png $THR "-8.5 dB"; dyn st-ch28.png $ATT "10.0 ms"; dyn st-ch28.png $REL "250 ms"
+dyn st-ch28.png $RAT "79.1:1"; dyn st-ch28.png $KNEE "100"; dyn st-ch28.png $GAIN "0.0 dB"
+dyn st-ch28.png $GTHR "-[42].7 dB"; dyn st-ch28.png $GATT "1.00 ms"; dyn st-ch28.png $GREL "612 ms"
+dyn st-ch28.png $GRAT "100:1"; dyn st-ch28.png $GHOLD "165 ms"; dyn st-ch28.png $GRNG "-20.0 dB"
+
+# A 4 touches the digit after it (but not a 1): every pair, from the
+# knee field (2026-12-30). Without them 43 read as 48.
+for v in 40 42 43 44 45 46 47 49; do dyn knee-$v.png $KNEE "[$v]"; done

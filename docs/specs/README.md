@@ -98,6 +98,8 @@ Build in order. Each spec is small and stands alone.
 | 46 | [EQ writes on the console](46-eq-writes.md) | Run | built; `write-test --eq` passed on the console 18 Dec 2026 (channel 25); limits and the iPad not yet checked |
 | 47 | [INPUT section and channel color](47-input-color.md) | Run | built; works in the demo 19 Dec 2026; iPad not yet checked |
 | 48 | [INPUT section](48-input-section.md) | Run | read and written on the console 30 Dec 2026 (mono ch 25: all 11 sets); 48V, GUESS and a stereo channel not yet run live; source, patch and width not read |
+| 49 | [COMP (Comp/Lim)](49-comp.md) | Run | built 30 Dec 2026: browser, demo and console (write-test --comp passes); LISTEN left out |
+| 50 | [GATE (Exp/Gate)](50-gate.md) | Run | built 30 Dec 2026 with 49 (write-test --gate passes); key source not read |
 
 Numbers 03–19 are not used, so the archived specs keep their numbers.
 
@@ -119,6 +121,7 @@ Numbers 03–19 are not used, so the archived specs keep their numbers.
 - **Snapshot PREV and NEXT recall on one tap**, with no arming tap, and the console goes back to the operator's page afterwards (2026-12-16, spec 39).
 - **The MIX view has a USER bank**: one per console page, saved on each device, following channel numbers, in MIX only (2026-12-16, spec 40).
 - **Channels can be given a color** from CHANNEL > INPUT: a Pro Tools-style swatch grid, kept on each device, following channel numbers, shown in MIX, AUX SENDS and CHANNEL (2026-12-19, spec 47).
+- **Dynamics are two CHANNEL sections, COMP and GATE**, in the layout of the dMix-128 compressor screen, with live gain-reduction meters while open. The side-chain is included. One spec per processor, each covering browser, demo and console (2026-12-30, specs 49 and 50).
 
 ### Claude's calls
 

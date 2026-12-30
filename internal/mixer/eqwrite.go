@@ -105,12 +105,15 @@ func (l *Live) eqPanel(t *Turn, loc where, stripID string, ch int) (map[string]a
 }
 
 // panelReading is what the selected channel's panel shows, by control
-// id: the EQ block, the filter and the input section.
+// id: the EQ block, the filter, the input section and the dynamics.
 func (l *Live) panelReading(ch int, img *image.RGBA) map[string]any {
 	panel := l.layout.Panel
 	got := eqControls(ch, panel.EQ.Read(img, l.fieldFont), panel.HPF.Read(img, l.fieldFont))
 	if panel.Input.Present() {
 		maps.Copy(got, inputControls(ch, panel.Input.Read(img, l.fieldFont)))
+	}
+	if d := panel.Dyn; d.Present() {
+		maps.Copy(got, dynControls(ch, d.Comp.Read(img, l.fieldFont), d.Gate.Read(img, l.fieldFont), d.CompKey.Read(img, l.fieldFont), d.GateKey.Read(img, l.fieldFont)))
 	}
 	return got
 }
@@ -122,6 +125,9 @@ func (l *Live) eqOpenField(img *image.RGBA) bool {
 	fields := append(panel.EQ.Fields(), panel.HPF.FreqRect())
 	if panel.Input.Present() {
 		fields = append(fields, panel.Input.Fields()...)
+	}
+	if panel.Dyn.Present() {
+		fields = append(fields, panel.Dyn.Fields()...)
 	}
 	for _, r := range fields {
 		if strip.FieldOpen(img, r) {
@@ -257,6 +263,7 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 		return t.Screen().Key("close the field", vnc.KeyEscape)
 	}
 	reached := ""
+	parked := false
 	for attempt := 0; attempt < l.times.attempts; attempt++ {
 		cur, img, err := l.eqPanel(t, loc, stripID, ch)
 		if err != nil {
@@ -272,6 +279,15 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 		}
 		before, shown := cur[id].(float64)
 		field := f.rect(cur)
+		if !shown && !field.Empty() && !parked {
+			// The mouse pointer resting on the field hides its number:
+			// move it away and look again.
+			parked = true
+			t.Session().PointerMove(panel.EQ.Park())
+			t.fresh = false
+			attempt--
+			continue
+		}
 		if !shown || field.Empty() {
 			return reached, errors.New(f.missing)
 		}
@@ -318,6 +334,9 @@ func (l *Live) setPanelNumber(t *Turn, id string, loc where, ch int, f panelFiel
 			}
 		}
 		if !open {
+			// The pointer, resting on the field, would hide its number
+			// from the next reading.
+			t.Session().PointerMove(panel.EQ.Park())
 			t.fresh = false
 			continue
 		}

@@ -8,6 +8,7 @@
 import { MixView } from "./mix.js";
 import { tintOf, onTint } from "./tint.js";
 import { InputPanel } from "./input.js";
+import { DynPanel } from "./dynamics.js";
 import { BANDS, GAIN_MAX, HPF_MAX, freqToX, xToFreq, gainToY, dragFreq, dragGain, dragQ, qToPos, curveDb, bandDb, formatFreq, formatGain, formatQ } from "./eq.js";
 
 const doubleTapMs = 320;
@@ -37,7 +38,7 @@ export class ChannelView {
     this.store = store;
     this.fine = false;
     this.band = "lomid"; // the band the controls under the graph are for
-    this.section = "eq"; // the section shown: "input" or "eq"
+    this.section = "eq"; // the section shown: "input", "eq", "comp" or "gate"
     this.drags = new Map(); // pointer id -> the handle it is moving
     this.lastTap = { time: 0, band: "", x: 0, y: 0 };
     this.dirty = true;
@@ -55,7 +56,7 @@ export class ChannelView {
     const rail = el("nav", "chan-rail");
     rail.setAttribute("aria-label", "Channel sections");
     this.tabs = new Map();
-    for (const [key, label] of [["input", "INPUT"], ["eq", "EQ"]]) {
+    for (const [key, label] of [["input", "INPUT"], ["eq", "EQ"], ["comp", "COMP"], ["gate", "GATE"]]) {
       const t = button("", label);
       t.onclick = () => this.showSection(key);
       this.tabs.set(key, t);
@@ -108,7 +109,15 @@ export class ChannelView {
     this.inputPanel = new InputPanel(this.input, store, { id: (part) => this.id(part), channel: () => this.channel(), fine: () => this.fine });
     onTint(() => (this.dirty = true));
 
-    main.append(head, this.empty, this.graph, this.controls, this.input);
+    // COMP and GATE: the built-in dynamics (specs 49 and 50).
+    this.dyn = new Map();
+    for (const proc of ["comp", "gate"]) {
+      const box = el("div", "chan-dyn");
+      const panel = new DynPanel(box, store, levels, { id: (part) => this.id(part), channel: () => this.channel(), fine: () => this.fine, proc });
+      this.dyn.set(proc, { box, panel });
+    }
+
+    main.append(head, this.empty, this.graph, this.controls, this.input, ...[...this.dyn.values()].map((d) => d.box));
     root.append(strip, rail, main);
 
     this.toggle(this.eqIn, () => this.id("eq.on"));
@@ -194,11 +203,13 @@ export class ChannelView {
     this.raf = 0;
   }
 
-  frame() {
+  frame(now) {
     if (this.dirty) {
       this.dirty = false;
       this.render();
     }
+    const dyn = this.dyn.get(this.section);
+    if (dyn && this.channel()) dyn.panel.tick(now ?? performance.now());
     this.raf = requestAnimationFrame(this.frame);
   }
 
@@ -262,10 +273,17 @@ export class ChannelView {
     const tint = ch ? tintOf(ch) : "";
     this.title.classList.toggle("tinted", !!tint);
     if (tint) this.title.style.setProperty("--tint", tint);
-    this.input.hidden = !ch || eqShown;
-    if (ch && !eqShown) {
+    this.input.hidden = !ch || this.section !== "input";
+    if (ch && this.section === "input") {
       why = "";
       this.inputPanel.render();
+    }
+    for (const [proc, d] of this.dyn) {
+      d.box.hidden = !ch || this.section !== proc;
+      if (ch && this.section === proc) {
+        why = "";
+        d.panel.render();
+      }
     }
     this.empty.textContent = why;
     this.empty.hidden = !why;

@@ -348,6 +348,9 @@ func TestDemoShowContents(t *testing.T) {
 		if _, _, _, ok := ParseInput(id); ok {
 			continue
 		}
+		if _, _, _, ok := ParseDyn(id); ok {
+			continue
+		}
 		g, _, p, err := ParseID(id)
 		if err != nil {
 			t.Errorf("state holds an id that does not parse: %q", id)

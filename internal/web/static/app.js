@@ -26,7 +26,7 @@ const levels = new Levels();
 // without it the Hub keeps only the newest queued value per control.
 // An EQ number is typed on the console, which takes far longer, so a
 // held EQ handle sends at most every 60 ms (spec 45).
-const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: (id) => (/\.(eq|hpf)\.|\.input\.(gain|offset|width)$|\.delay\.ms$|^in\.\d+\.pan$/.test(id) ? 60 : 20) });
+const store = new ControlStore({ send: (m) => !!control && control.send(m), interval: (id) => (/\.(eq|hpf|comp|gate)\.|\.input\.(gain|offset|width)$|\.delay\.ms$|^in\.\d+\.pan$/.test(id) ? 60 : 20) });
 
 // ---- Views ----
 

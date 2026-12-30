@@ -177,20 +177,27 @@ func freqText(s string) (float64, bool) {
 // FieldOpen reports whether the number field r is open for typing. Its
 // border, black while it is closed, is then white, and its number is
 // selected. The left border is three columns left of the text
-// rectangle.
+// rectangle. Where a knob covers it (the dynamics blocks), the right
+// border is looked at instead: two columns right of the rectangle, and
+// a little less white.
 func FieldOpen(img *image.RGBA, r image.Rectangle) bool {
-	x := r.Min.X - 3
-	if r.Empty() || x < img.Bounds().Min.X {
+	if r.Empty() {
 		return false
 	}
-	white, n := 0, 0
-	for y := r.Min.Y + 2; y < r.Max.Y-2; y++ {
-		n++
-		if luminance(img, [2]int{x, y}) > 235 {
-			white++
+	white := func(x, lum int) bool {
+		if x < img.Bounds().Min.X || x >= img.Bounds().Max.X {
+			return false
 		}
+		w, n := 0, 0
+		for y := r.Min.Y + 2; y < r.Max.Y-2; y++ {
+			n++
+			if luminance(img, [2]int{x, y}) > lum {
+				w++
+			}
+		}
+		return w*5 >= n*4
 	}
-	return white*5 >= n*4
+	return white(r.Min.X-3, 235) || white(r.Max.X+2, 210)
 }
 
 // Fields lists every number field of the block.

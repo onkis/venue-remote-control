@@ -540,3 +540,195 @@ func TestOffsetOnlyOnAStereoChannel(t *testing.T) {
 		t.Errorf("actions = %+v, want none", a)
 	}
 }
+
+func TestParseDynAndCheckValue(t *testing.T) {
+	for id, want := range map[string]string{
+		"in.6.comp.threshold":    "comp threshold",
+		"in.6.comp.key.hpf.freq": "comp key.hpf.freq",
+		"in.48.gate.hold":        "gate hold",
+		"in.1.gate.key.source":   "gate key.source",
+	} {
+		ch, proc, param, ok := ParseDyn(id)
+		if !ok || proc+" "+param != want || ch == 0 {
+			t.Errorf("ParseDyn(%q) = %d %q %q %v", id, ch, proc, param, ok)
+		}
+	}
+	for _, id := range []string{"in.6.comp.hold", "in.6.gate.knee", "in.49.comp.on", "in.6.comp", "in.6.comp.key.source", "fx.1.comp.on", "in.06.comp.on"} {
+		if _, _, _, ok := ParseDyn(id); ok {
+			t.Errorf("ParseDyn(%q) ok", id)
+		}
+	}
+	for id, c := range map[string]struct{ in, want any }{
+		"in.3.comp.threshold": {-19.04, -19.0},
+		"in.3.comp.attack":    {1.3333, 1.33},
+		"in.3.comp.release":   {308.4, 308.0},
+		"in.3.comp.ratio":     {12.64, 12.6},
+		"in.3.comp.knee":      {46.6, 47.0},
+		"in.3.gate.range":     {-80.0, -80.0},
+		"in.3.comp.on":        {true, true},
+	} {
+		if got, err := CheckValue(id, c.in); err != nil || got != c.want {
+			t.Errorf("CheckValue(%s, %v) = %v, %v; want %v", id, c.in, got, err, c.want)
+		}
+	}
+	for id, v := range map[string]any{"in.3.comp.threshold": -41.0, "in.3.comp.ratio": 1.0, "in.3.gate.range": 1.0, "in.3.comp.on": 1.0, "in.3.comp.attack": "fast"} {
+		if _, err := CheckValue(id, v); err == nil {
+			t.Errorf("CheckValue(%s, %v) took it", id, v)
+		}
+	}
+	if _, err := CheckValue("in.3.gate.key.source", "Self"); !errors.Is(err, ErrReadOnly) {
+		t.Errorf("key.source: %v, want ErrReadOnly", err)
+	}
+}
+
+func TestDemoGainReduction(t *testing.T) {
+	d := NewDemo(DemoOptions{Latency: 0})
+	defer d.Close()
+	if err := d.Set(bg, SelectedControl, "in.1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Set(bg, "in.1.comp.threshold", -40.0); err != nil {
+		t.Fatal(err)
+	}
+	reduced := false
+	for seq := uint64(1); seq < 200 && !reduced; seq++ {
+		f := d.Frame(seq)
+		if f.Dyn == nil || f.Dyn.Strip != "in.1" {
+			t.Fatalf("frame %d dyn = %+v", seq, f.Dyn)
+		}
+		reduced = f.Dyn.Comp > 0
+	}
+	if !reduced {
+		t.Error("the kick's compressor at -40 dB never reduced")
+	}
+}
+
+func TestLiveReadsTheDynamics(t *testing.T) {
+	l, _ := eqWriter(t, "dyn/hpf-max.png")
+	for id, want := range map[string]any{
+		"in.25.comp.on": true, "in.25.comp.threshold": 20.0, "in.25.comp.attack": 200.0, "in.25.comp.release": 4000.0,
+		"in.25.comp.ratio": 100.0, "in.25.comp.knee": 100.0, "in.25.comp.gain": 20.0,
+		"in.25.comp.key.on": true, "in.25.comp.key.lpf.on": true, "in.25.comp.key.hpf.on": true,
+		"in.25.comp.key.lpf.freq": 10.0, "in.25.comp.key.hpf.freq": 20000.0,
+		"in.25.gate.on": false, "in.25.gate.threshold": -48.4, "in.25.gate.attack": 0.041, "in.25.gate.hold": 2000.0,
+	} {
+		eventually(t, id, func() bool { c := control(l, id); return c.From == FromConsole && c.Value == want })
+	}
+}
+
+func TestSetCompInClicksItsButtonOnce(t *testing.T) {
+	l, d := eqWriter(t, "dyn/base.png", "dyn/comp-in.png")
+	if err := l.Set(bg, "in.25.comp.on", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].Kind != "click" || a[0].At != image.Pt(660, 276) {
+		t.Errorf("actions = %+v, want one click on IN", a)
+	}
+}
+
+func TestSetCompKeyInClicksKeyIn(t *testing.T) {
+	l, d := eqWriter(t, "dyn/listen.png", "dyn/key-in.png")
+	if err := l.Set(bg, "in.25.comp.key.on", true); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].Kind != "click" || a[0].At != image.Pt(1000, 376) {
+		t.Errorf("actions = %+v, want one click on KEY IN", a)
+	}
+}
+
+func TestSetCompThresholdTypesIntoTheOpenField(t *testing.T) {
+	l, d := eqWriter(t, "dyn/thresh-max.png", "dyn/field-open-threshold.png", "dyn/thresh-min.png")
+	if err := l.Set(bg, "in.25.comp.threshold", -40.0); err != nil {
+		t.Fatal(err)
+	}
+	a := did(d)
+	want := []screen.Action{
+		{Kind: "click", At: image.Pt(713, 310), Hold: vnc.HoldFast},
+		{Kind: "type", Text: "-40.0"},
+		{Kind: "key", Key: vnc.KeyEnter},
+	}
+	if len(a) != len(want) {
+		t.Fatalf("actions = %+v, want %+v", a, want)
+	}
+	for i := range want {
+		if a[i] != want[i] {
+			t.Errorf("action %d = %+v, want %+v", i, a[i], want[i])
+		}
+	}
+	if c := control(l, "in.25.comp.threshold"); c.Value != -40.0 || c.From != FromClient {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+func TestListenIsNotAControl(t *testing.T) {
+	if _, err := CheckValue("in.25.comp.key.listen", true); err == nil {
+		t.Error("key.listen was taken")
+	}
+}
+
+func TestDynText(t *testing.T) {
+	for _, c := range []struct {
+		param string
+		v     float64
+		want  string
+	}{{"threshold", -40, "-40.0"}, {"attack", 0.1, "100"}, {"attack", 1.3333, "1330"}, {"attack", 200, "200000"}, {"release", 4000, "4000"}, {"ratio", 12.64, "12.6"}, {"knee", 46.6, "47"}, {"key.hpf.freq", 961.4, "961"}} {
+		if got := dynText(c.param, c.v); got != c.want {
+			t.Errorf("dynText(%s, %v) = %q, want %q", c.param, c.v, got, c.want)
+		}
+	}
+}
+
+func TestLiveDynMeter(t *testing.T) {
+	l, _ := eqWriter(t, "dyn/base.png")
+	for file, want := range map[string]float64{"dyn/gr-lo.png": 0, "dyn/gr-mid.png": 3.5, "dyn/gr-high.png": 24} {
+		m := l.dynMeter("in.25", loadPNG(t, file))
+		if m == nil || m.Strip != "in.25" || m.Comp != want || m.Gate != 0 {
+			t.Errorf("%s: meter %+v, want comp %v", file, m, want)
+		}
+	}
+}
+
+func TestSetGateKeyBringsItsTabToTheFront(t *testing.T) {
+	l, d := eqWriter(t, "dyn/base.png", "dyn/eg-tab.png")
+	if err := l.Set(bg, "in.25.gate.key.on", true); err != nil {
+		t.Fatal(err)
+	}
+	// KEY IN is in already once the E/G tab shows: one click, on the tab.
+	if a := did(d); len(a) != 1 || a[0].Kind != "click" || a[0].At != image.Pt(918, 420) {
+		t.Errorf("actions = %+v, want one click on the E/G Sidechain tab", a)
+	}
+	if c := control(l, "in.25.gate.key.on"); c.Value != true {
+		t.Errorf("state = %+v", c)
+	}
+}
+
+func TestKeyTab(t *testing.T) {
+	if _, err := CheckValue("in.3.key.tab", "gate"); err != nil {
+		t.Error(err)
+	}
+	if _, err := CheckValue("in.3.key.tab", "both"); err == nil {
+		t.Error("key.tab took \"both\"")
+	}
+	l, d := eqWriter(t, "dyn/base.png", "dyn/eg-tab.png")
+	eventually(t, "the tab", func() bool { return control(l, "in.25.key.tab").Value == "comp" })
+	if err := l.Set(bg, "in.25.key.tab", "gate"); err != nil {
+		t.Fatal(err)
+	}
+	if a := did(d); len(a) != 1 || a[0].At != image.Pt(918, 420) {
+		t.Errorf("actions = %+v, want one click on the E/G tab", a)
+	}
+}
+
+func TestDynSteps(t *testing.T) {
+	for id, c := range map[string]struct{ in, want float64 }{
+		"in.3.comp.release": {66.5, 67},
+		"in.3.gate.hold":    {11.2, 11},
+		"in.3.gate.release": {1505, 1510},
+		"in.3.gate.attack":  {0.0205, 0.021},
+		"in.3.comp.attack":  {1.3333, 1.33},
+	} {
+		if got, err := CheckValue(id, c.in); err != nil || got != c.want {
+			t.Errorf("CheckValue(%s, %v) = %v, %v; want %v", id, c.in, got, err, c.want)
+		}
+	}
+}

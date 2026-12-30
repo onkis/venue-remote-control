@@ -48,6 +48,9 @@ type MeterFrame struct {
 	Levels []float32 `json:"levels"` // bar height, 0 to 1
 	Peaks  []float32 `json:"peaks"`  // peak-hold line, 0 to 1
 	Clip   []bool    `json:"clip"`
+	// Dyn is the selected input channel's gain reduction (specs 49 and
+	// 50), absent when no input channel's panel is read.
+	Dyn *DynMeter `json:"dyn,omitempty"`
 }
 
 // Control ids are "<group>.<number>.<parameter>", such as "in.6.fader"
@@ -207,6 +210,9 @@ func CheckValue(id string, value any) (any, error) {
 	}
 	if _, _, _, param, ok := ParseEQ(id); ok {
 		return checkEQ(id, param, value)
+	}
+	if _, proc, param, ok := ParseDyn(id); ok {
+		return checkDyn(id, proc, param, value)
 	}
 	if _, section, param, ok := ParseInput(id); ok {
 		return checkInput(id, section, param, value)

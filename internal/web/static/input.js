@@ -6,7 +6,10 @@
 // controls show but are disabled; the demo has them all.
 
 import { PALETTE, tintOf, pickTint, onTint } from "./tint.js";
-import { FINE, dragPan, formatPan } from "./fader.js";
+import { dragPan, formatPan } from "./fader.js";
+import { Panel, clamp, dragByPos, el, button, card } from "./widgets.js";
+
+export { dragByPos };
 
 // Ranges from the VENUE Profile Guide, chapter 7. Mic inputs (analog
 // stage inputs, the ones with 48V and PAD) have +10 to +60 dB of gain;
@@ -16,10 +19,6 @@ export const LINE_GAIN = [-20, 18];
 export const DELAY_MAX = 250;
 // Feet of sound travel per millisecond, for the delay's second readout.
 export const FT_PER_MS = 1.13; // the console's own: 250 ms shows as 282.5 f
-const holdMs = 600; // how long 48V must be held to switch
-const doubleTapMs = 320;
-
-const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
 const round1 = (v) => Math.round(v * 10) / 10;
 
 // Gain runs linearly over the input's range: MIC_GAIN, or LINE_GAIN.
@@ -65,44 +64,12 @@ export function formatDelay(ms) {
   return ms === undefined || ms === null ? "" : (ms * FT_PER_MS).toFixed(1) + " ft · " + ms.toFixed(1) + " ms";
 }
 
-// dragByPos moves a value whose slider position is toPos(value) by
-// pixels of a travel pixels wide.
-export function dragByPos(start, pixels, travel, toPos, fromPos, fine = false) {
-  if (!(travel > 0)) return start;
-  return fromPos(toPos(start) + pixels / travel / (fine ? FINE : 1));
-}
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-
-function button(cls, text, title) {
-  const b = el("button", cls, text);
-  b.type = "button";
-  if (title) b.title = title;
-  return b;
-}
-
-function card(title, cls) {
-  const c = el("section", "in-card " + (cls ?? ""));
-  c.append(el("h3", "", title));
-  return c;
-}
-
-export class InputPanel {
+export class InputPanel extends Panel {
   // id(part) is a control of the selected channel ("" for none);
   // channel() is the selected channel's strip id.
   constructor(root, store, { id, channel, fine }) {
+    super(store, { id, channel, fine });
     this.root = root;
-    this.store = store;
-    this.id = id;
-    this.channel = channel;
-    this.fine = fine;
-    this.toggles = [];
-    this.sliders = [];
 
     // PREAMP: where the channel comes from, gain, and the switches
     // beside it on the console. A stereo channel adds RIGHT OFFSET; a
@@ -126,7 +93,6 @@ export class InputPanel {
     // straight away so the signal reaches 0 dB; it lights only until done.
     this.guess = this.toggle(button("in-guess", "GUESS", "Gain Guess: set the gain from the signal now"), () => this.id("input.guess"), { momentary: true });
     sw.append(this.phantom, this.pad, this.phase, this.guess);
-    this.holdNote = el("p", "in-note", "");
     pre.append(srow, this.gain, this.offset, sw, this.holdNote);
 
     // DELAY
@@ -207,102 +173,6 @@ export class InputPanel {
     root.append(this.unread, pre, bus, delay, direct, pan, color);
   }
 
-  // toggle wires a button to a true/false control. With hold, it
-  // switches only after being held for holdMs, so a stray touch cannot
-  // switch phantom power on a live microphone.
-  //
-  // An optional control is hidden, not disabled, on a channel the
-  // console has read that does not have it.
-  toggle(b, idOf, { hold = false, optional = false, momentary = false } = {}) {
-    const store = this.store;
-    const flip = () => {
-      const id = idOf();
-      if (id) store.tap(id, momentary || store.value(id) !== true);
-    };
-    if (!hold) b.onclick = flip;
-    else {
-      let timer = 0;
-      const cancel = () => {
-        clearTimeout(timer);
-        timer = 0;
-        b.classList.remove("holding");
-      };
-      b.addEventListener("pointerdown", (e) => {
-        if (e.button > 0 || b.disabled) return;
-        e.preventDefault();
-        b.classList.add("holding");
-        this.holdNote.textContent = "Keep holding to switch 48V…";
-        timer = setTimeout(() => {
-          cancel();
-          this.holdNote.textContent = "";
-          flip();
-        }, holdMs);
-      });
-      for (const ev of ["pointerup", "pointerleave", "pointercancel"])
-        b.addEventListener(ev, () => {
-          if (timer) this.holdNote.textContent = "Hold 48V for a moment to switch it.";
-          cancel();
-        });
-    }
-    b.idOf = idOf;
-    b.optional = optional;
-    this.toggles.push(b);
-    return b;
-  }
-
-  // slider makes a horizontal slider with a readout. A drag moves the
-  // value by the finger's travel; a double tap sets reset, if given.
-  slider(label, idOf, { toPos, fromPos, format, reset, drag, center = false, optional = false }) {
-    const store = this.store;
-    const s = el("div", "in-slider" + (center ? " center" : ""));
-    s.setAttribute("role", "slider");
-    if (label) s.setAttribute("aria-label", label);
-    const track = el("div", "in-track");
-    track.append(el("div", "in-fill"), el("div", "in-thumb"));
-    const out = el("output", "in-value");
-    if (label) s.append(el("span", "in-label", label));
-    s.append(track, out);
-    s.idOf = idOf;
-    s.toPos = toPos;
-    s.format = format;
-    s.out = out;
-    s.optional = optional;
-    let d = null;
-    let lastTap = 0;
-    const end = (e) => {
-      if (!d || e.pointerId !== d.pointer) return;
-      const id = d.id;
-      d = null;
-      store.release(id);
-    };
-    s.addEventListener("pointerdown", (e) => {
-      if (e.button > 0 || d) return;
-      e.preventDefault();
-      const id = idOf();
-      if (!id) return;
-      if (reset !== undefined && e.timeStamp - lastTap < doubleTapMs) {
-        lastTap = 0;
-        store.tap(id, reset);
-        return;
-      }
-      lastTap = e.timeStamp;
-      if (!store.grab(id)) return;
-      s.setPointerCapture(e.pointerId);
-      d = { id, pointer: e.pointerId, x: e.clientX, start: store.value(id), travel: track.clientWidth };
-    });
-    s.addEventListener("pointermove", (e) => {
-      if (!d || e.pointerId !== d.pointer) return;
-      const dx = e.clientX - d.x;
-      const fine = this.fine();
-      store.move(d.id, drag ? drag(d.start, dx, d.travel, fine) : dragByPos(d.start, dx, d.travel, toPos, fromPos, fine));
-    });
-    s.addEventListener("pointerup", end);
-    s.addEventListener("pointercancel", end);
-    s.addEventListener("lostpointercapture", end);
-    this.sliders.push(s);
-    return s;
-  }
-
   render() {
     const store = this.store;
     const ch = this.channel();
@@ -311,27 +181,8 @@ export class InputPanel {
     // A mic input is one with 48V: an analog stage input.
     this.range = !read || store.has(this.id("input.phantom")) ? MIC_GAIN : LINE_GAIN;
     this.phase.title = stereo ? "Polarity: invert the left side only (a stereo channel)" : "Polarity: invert the signal";
-    for (const b of this.toggles) {
-      const id = b.idOf();
-      const has = id !== "" && store.has(id);
-      b.hidden = b.optional && read && !has;
-      b.disabled = !has || !store.canWrite(id);
-      b.setAttribute("aria-pressed", String(has && store.value(id) === true));
-      b.classList.toggle("pending", has && store.pending(id));
-    }
-    for (const s of this.sliders) {
-      const id = s.idOf();
-      const has = id !== "" && store.has(id);
-      const v = store.value(id);
-      // WIDTH is not read from the console: a stereo channel still shows it, empty.
-      s.hidden = s.optional && !has && !(s === this.width && stereo);
-      s.classList.toggle("none", !has);
-      s.classList.toggle("off", has && !store.canWrite(id));
-      s.classList.toggle("held", has && store.held(id));
-      s.style.setProperty("--pos", String(has ? s.toPos(v) : 0));
-      s.out.textContent = has ? s.format(v) : "—";
-      s.setAttribute("aria-valuetext", has ? s.format(v) : "");
-    }
+    // WIDTH on a stereo channel shows even before it is read, empty.
+    this.renderControls(read, (sl) => sl === this.width && stereo);
     const patch = ch ? store.value(this.id("direct.patch")) : undefined;
     this.patch.textContent = typeof patch === "string" && patch ? patch : "—";
     this.patch.title = patch

@@ -76,6 +76,12 @@ func (l *Live) set(ctx context.Context, id string, value any) error {
 		} else {
 			run = func(t *Turn) (string, error) { return l.setSendSwitch(t, id, loc, ch, aux, part, v.(bool)) }
 		}
+	} else if ch, proc, param, ok := ParseDyn(id); ok {
+		loc, ok := l.where[StripID("in", ch)]
+		if !ok {
+			return fmt.Errorf("%s: this console layout has no such channel: %w", id, ErrNoWrites)
+		}
+		run = func(t *Turn) (string, error) { return l.setDyn(t, id, loc, ch, proc, param, v) }
 	} else if ch, section, param, ok := ParseInput(id); ok {
 		loc, ok := l.where[StripID("in", ch)]
 		if !ok {
