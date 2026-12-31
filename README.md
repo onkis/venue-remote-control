@@ -4,13 +4,16 @@ Venue Remote Control allows you to remote control your legacy (Venue 3) console 
 
 VENUE 3 consoles have no control API. What they do have is ECx Ethernet Control, which is a remote desktop of the console's own screen. Venue Remote Control reads that screen and works its mouse for you: it finds the meters, faders, mutes and names in the picture, and when you move a fader in the browser it moves the same fader on the console.
 
-![The Mix view: channel strips with faders, mutes, solos and meters](.github/assets/mix.png)
+![The Mix view: channel strips with faders, mutes, solos and meters, tinted with channel colors](.github/assets/mix.png)
 
 ## What you get
 
 - **Mix.** Faders, mutes, solos and pan for input channels and FX returns, with channel names read from the console.
 - **Aux sends on faders.** Pick an aux and the faders become every channel's send to it, with ON and PRE.
-- **Channel EQ.** Tap a channel's name to open it on its own: its strip beside a graph of its four-band EQ and high-pass filter. Drag a band to set its frequency and gain; Q, band in/out, shelf or bell, and EQ in/out are beside it. The view follows whichever channel is selected on the console.
+- **Channel.** Tap a channel's name to open it on its own: its strip beside four sections, INPUT, EQ, COMP and GATE. The view follows whichever channel is selected on the console.
+  - **Input.** Preamp gain, 48V, pad and polarity, the input delay, bus assigns, pan, and the direct out with its level.
+  - **EQ.** A graph of the four-band EQ and high-pass filter. Drag a band to set its frequency and gain; Q, band in/out, shelf or bell, and EQ in/out are beside it.
+  - **Comp and gate.** The channel's compressor/limiter and expander/gate: the curve, threshold, ratio, timing and side-chain filters, with a gain-reduction meter that moves while the section is open.
 - **Channel colors.** Give a channel a color under CHANNEL > INPUT. It tints the channel's strip in every view and is kept on that device; the console does not see it.
 - **Outputs.** Aux, group, matrix and VCA masters.
 - **Meters.** Every strip's meter in one view, coloured as the console colours them, with clip shown when the console shows it.
@@ -19,9 +22,13 @@ VENUE 3 consoles have no control API. What they do have is ECx Ethernet Control,
 
 ![Aux sends on faders](.github/assets/sends.png)
 
-![The Channel view: one channel's strip beside its EQ graph, the Hi Mid band selected](.github/assets/channel.png)
+![The Channel view's EQ section: one channel's strip beside its EQ graph, the Hi Mid band selected](.github/assets/channel.png)
 
-![The Channel view with the Lo band selected as a shelf](.github/assets/channel-lo.png)
+![The Channel view's INPUT section: preamp, delay, direct out, bus assigns, pan and the color swatches](.github/assets/channel-input.png)
+
+![The Channel view's COMP section: the compressor curve, gain-reduction meter and controls](.github/assets/channel-comp.png)
+
+![The Channel view's GATE section](.github/assets/channel-gate.png)
 
 ![The Meters view](.github/assets/meters.png)
 
@@ -96,7 +103,7 @@ On TrueNAS, paste `deploy/truenas/compose.yaml` into Apps > Discover Apps > Inst
 
 ## More
 
-- [`docs/specs/README.md`](docs/specs/README.md): how it is built, one small spec per part, and what is still to come (snapshots, gain, EQ and dynamics).
+- [`docs/specs/README.md`](docs/specs/README.md): how it is built, one small spec per part, and what is still to come.
 - [`docs/mixer-design.md`](docs/mixer-design.md): the design of the mixer.
 - [`docs/spikes`](docs/spikes): what was measured on the console, and how fast it is.
 
